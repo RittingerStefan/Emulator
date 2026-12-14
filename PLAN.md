@@ -83,7 +83,7 @@ tests/           unit tests + generic per-system conformance tests (+ CPU suites
 
 ## Phases
 
-### Phase 0 — Foundations  ✅ in progress
+### Phase 0 — Foundations  ✅ done
 - [x] CMake project, presets, FetchContent for SDL3 / ImGui / Catch2
 - [x] Core API: `ISystem`, `SystemInfo`, `SystemRegistry`, input abstraction, state serialiser
 - [x] Dev-only `testcard` system to exercise the whole pipeline
