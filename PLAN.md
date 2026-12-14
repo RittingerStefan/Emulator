@@ -1,0 +1,153 @@
+# Multi-platform emulator — implementation plan
+
+## Goal
+
+A desktop application that can run software for several retro platforms (CHIP-8, NES,
+Sega Master System / Game Gear, Atari 2600, optionally Game Boy) behind a single
+frontend, designed so that adding a new platform requires **no frontend changes**.
+
+Key observation: platforms share CPUs. Writing a CPU core once lets several systems reuse it.
+
+| CPU                    | Platforms                                                        |
+|------------------------|------------------------------------------------------------------|
+| MOS 6502 family        | NES (Ricoh 2A03), Atari 2600 (6507), Atari 7800, C64, Apple II   |
+| Zilog Z80              | Sega Master System, Game Gear, ZX Spectrum, MSX, ColecoVision   |
+| Sharp SM83 (Z80-like)  | Game Boy / Game Boy Color                                        |
+
+## Components of an emulated system
+
+- **CPU** – fetch / decode / execute, counts cycles.
+- **Bus / memory map** – routes addresses to RAM, ROM, cartridge hardware or chip registers.
+- **Video chip** (NES PPU, Atari TIA, SMS VDP) – produces the framebuffer.
+- **Audio chip** (NES APU, SN76489, TIA audio) – produces samples.
+- **Cartridge / mapper** – bank switching.
+- **Input** – controller registers.
+- **Timing / scheduler** – keeps every component in lockstep with a master clock.
+
+The **frontend** (window, rendering, audio output, input mapping, ROM loading, settings,
+save states, UI) never knows which system it is running.
+
+## Tech stack
+
+- C++20, CMake (+ Ninja), dependencies via `FetchContent`
+- SDL3 (window, renderer, audio, gamepad), Dear ImGui (menus, debugger panels)
+- Catch2 (tests)
+
+## Architecture
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ Frontend (SDL3 + ImGui)                                  │
+│  window/renderer · audio out · input mapping · ROM open   │
+│  settings · save states · rewind · debugger UI           │
+└───────────────▲──────────────────────────────────────────┘
+                │  only talks to the ISystem interface
+┌───────────────┴──────────────────────────────────────────┐
+│ Core API  (ISystem, SystemInfo, SystemRegistry,          │
+│            InputState, FrameView, StateWriter/Reader)    │
+└───────────────▲──────────────────────────────────────────┘
+                │ implemented by
+┌───────────────┴──────────────────────────────────────────┐
+│ Systems:  testcard/  chip8/  nes/  sms/  atari2600/  gb/  │
+└───────────────▲──────────────────────────────────────────┘
+                │ built from
+┌───────────────┴──────────────────────────────────────────┐
+│ Shared components: cpu/6502  cpu/z80  cpu/sm83           │
+│   sound/sn76489 · video/tms9918 · util                   │
+└──────────────────────────────────────────────────────────┘
+```
+
+- **`emu::ISystem`** (`core/include/emu/ISystem.h`) is the only contract between the frontend
+  and a platform: load ROM, reset, run one frame, set input, read framebuffer, drain audio,
+  save/load state, battery RAM.
+- **Registration**: each system exposes `registerSystem(SystemRegistry&)`; CMake's
+  `emu_add_system()` collects them and generates the registration list, so adding a system is
+  one line in `systems/CMakeLists.txt`. (Dynamic plugins via a C ABI — like libretro — can be
+  layered on later.)
+- **CPU cores** are templates over a `Bus` type (`read`, `write`, `tick`), so the same 6502
+  core serves NES and Atari 2600 with different buses/variants.
+- **Timing**: per-system master clock; `runFrame()` runs until vblank. The frontend paces
+  frames by wall clock and nudges the audio resampling ratio to keep the audio queue at a
+  target latency (dynamic rate control).
+
+## Repository layout
+
+```
+core/            ISystem, registry, input, state serialisation, audio buffer, hashing
+components/      reusable CPU / sound / video chips (from Phase 2 on)
+systems/         one folder per platform (testcard is a dev-only pipeline check)
+frontend/        SDL3 + ImGui application
+tools/headless/  CLI runner: run N frames, print frame/audio hash, dump screenshot
+tests/           unit tests + generic per-system conformance tests (+ CPU suites, test ROMs)
+```
+
+## Phases
+
+### Phase 0 — Foundations  ✅ in progress
+- [x] CMake project, presets, FetchContent for SDL3 / ImGui / Catch2
+- [x] Core API: `ISystem`, `SystemInfo`, `SystemRegistry`, input abstraction, state serialiser
+- [x] Dev-only `testcard` system to exercise the whole pipeline
+- [x] Frontend skeleton: window, ImGui menu, open ROM / drag & drop, video scaling,
+      audio with dynamic rate control, keyboard + gamepad input, pause/reset,
+      save-state slots, battery saves
+- [x] Headless runner (frame hash / PPM dump)
+- [x] Unit tests + generic system conformance tests (determinism, save-state round-trip)
+- [x] GitHub Actions CI (Windows + Linux)
+
+### Phase 1 — CHIP-8 (≈1 week)
+Tiny virtual machine; validates the core interface end to end (ROM load, frame loop, video,
+beeper, 16-key keypad input, save states). Fix interface flaws now while they are cheap.
+
+### Phase 2 — 6502 + NES (6–10 weeks)
+1. 6502 core validated with Tom Harte's SingleStepTests, Klaus Dormann's functional test,
+   `nestest.nes`.
+2. iNES / NES 2.0 loader, mapper interface; NROM (0), MMC1 (1), UxROM (2), CNROM (3), MMC3 (4).
+3. PPU: background → sprites → sprite-0 hit → scrolling ("loopy" registers); blargg PPU tests.
+4. APU: pulse, triangle, noise, DMC, frame counter.
+5. Battery saves.
+
+### Phase 3 — Frontend features (2–3 weeks, parallel with Phase 2)
+Rewind (ring buffer of states), fast-forward, frame advance, screenshots, key/gamepad
+remapping UI, ROM library browser, debugger panels (disassembly, registers, memory viewer,
+breakpoints, tile/palette viewers).
+
+### Phase 4 — Z80 + Sega Master System / Game Gear (4–6 weeks)
+Z80 core (zexdoc/zexall, SingleStepTests), VDP (TMS9918-derived), SN76489 PSG (reusable
+component). Game Gear as a cheap variant.
+
+### Phase 5 — Atari 2600 (3–5 weeks)
+Reuses the 6502 core (6507 variant). TIA is small but cycle-critical — refine the scheduler.
+
+### Phase 6 — optional: Game Boy
+SM83, PPU pixel FIFO, MBC1/3/5; blargg + Mooneye test ROMs.
+
+### Ongoing — polish
+Shaders / scaling filters, config files, error handling, documentation.
+
+## Testing strategy
+- **CPU unit tests**: per-instruction JSON suites in CI.
+- **Test ROMs**: headless runner executes N frames, compares framebuffer hash or a result
+  byte written by the ROM.
+- **Regression**: frame hashes of homebrew after scripted input.
+- **Save-state round-trip** (generic, runs for every registered system): save → load → run
+  must be bit-identical to an uninterrupted run.
+
+## Checklist: adding a new platform
+1. Create `systems/<name>/` implementing `emu::ISystem` and `registerSystem()`.
+2. Reuse or add components under `components/`.
+3. Add `emu_add_system(<name>)` to `systems/CMakeLists.txt`.
+4. Describe the controller in `SystemInfo::input` (buttons with standard-button hints); the
+   frontend derives default key bindings from it.
+5. Add test ROMs + expected hashes under `tests/roms/<name>/`.
+
+No frontend changes. If one is needed, the core API is missing something.
+
+## Risks
+- **Accuracy rabbit hole** – target "runs the library well", not cycle-perfect everywhere.
+- **Scope** – 2–3 polished systems + a debugger beat 6 half-working ones.
+- **Legal** – no commercial ROMs/BIOS in the repo; use homebrew / public-domain test ROMs;
+  BIOS files are user-supplied and optional.
+
+## References
+NESdev Wiki · SMS Power! · Pan Docs (Game Boy) · Stella Programmer's Guide (Atari 2600) ·
+Tom Harte's ProcessorTests / SingleStepTests.

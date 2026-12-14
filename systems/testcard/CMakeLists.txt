@@ -1,0 +1,4 @@
+add_library(emu_system_testcard STATIC TestCard.cpp TestCard.h)
+target_link_libraries(emu_system_testcard PUBLIC emu_core)
+target_include_directories(emu_system_testcard PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+emu_set_warnings(emu_system_testcard)

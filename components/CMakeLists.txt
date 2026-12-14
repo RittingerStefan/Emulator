@@ -1,0 +1,3 @@
+# Reusable hardware components shared between systems (CPU cores, sound and video chips).
+# Each one becomes its own library, e.g. emu_cpu_6502, linked by the systems that use it.
+# Populated from Phase 2 onwards; see PLAN.md.

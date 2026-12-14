@@ -1,0 +1,24 @@
+# Build output
+/build/
+/out/
+CMakeUserPresets.json
+
+# IDEs
+/.vs/
+/.vscode/
+/.idea/
+*.user
+
+# ROMs, BIOS files and save data never belong in the repository
+*.nes
+*.sms
+*.gg
+*.gb
+*.gbc
+*.a26
+*.ch8
+*.sav
+*.state[0-9]
+
+# Homebrew / public-domain test ROMs used by the test suite are allowed
+!tests/roms/**

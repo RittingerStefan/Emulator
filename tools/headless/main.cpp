@@ -1,0 +1,135 @@
+// emu-headless: runs a system without a window and prints hashes of its output.
+// Used for regression tests against test ROMs and for quick experiments.
+//
+//   emu-headless [options] [rom]
+//     --system <id>        force a system instead of auto-detecting it from the ROM
+//     --frames <n>         frames to run (default 60)
+//     --hold <button>      keep a button pressed for the whole run (repeatable)
+//     --ppm <file>         write the final frame as a PPM image
+//     --list               list the available systems
+
+#include "emu/SystemRegistry.h"
+#include "emu/Util.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+namespace {
+
+int usage()
+{
+    std::fprintf(stderr,
+                 "usage: emu-headless [--system id] [--frames n] [--hold button]... [--ppm file] [rom]\n"
+                 "       emu-headless --list\n");
+    return 2;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    emu::SystemRegistry registry;
+    emu::registerAllSystems(registry);
+
+    std::string systemId, romPath, ppmPath;
+    std::vector<std::string> held;
+    long frames = 60;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        const bool hasValue = i + 1 < argc;
+        if (arg == "--list") {
+            for (const auto& s : registry.all())
+                std::printf("%-12s %s\n", s.id.c_str(), s.name.c_str());
+            return 0;
+        } else if (arg == "--system" && hasValue) {
+            systemId = argv[++i];
+        } else if (arg == "--frames" && hasValue) {
+            frames = std::strtol(argv[++i], nullptr, 10);
+        } else if (arg == "--hold" && hasValue) {
+            held.emplace_back(argv[++i]);
+        } else if (arg == "--ppm" && hasValue) {
+            ppmPath = argv[++i];
+        } else if (!arg.empty() && arg[0] != '-' && romPath.empty()) {
+            romPath = arg;
+        } else {
+            return usage();
+        }
+    }
+
+    std::vector<std::uint8_t> rom;
+    if (!romPath.empty()) {
+        auto data = emu::readFile(emu::pathFromUtf8(romPath));
+        if (!data) {
+            std::fprintf(stderr, "error: cannot read '%s'\n", romPath.c_str());
+            return 1;
+        }
+        rom = std::move(*data);
+    }
+
+    const emu::SystemDescriptor* descriptor = nullptr;
+    if (!systemId.empty())
+        descriptor = registry.find(systemId);
+    else if (!romPath.empty())
+        descriptor = registry.detect(rom, emu::lowerExtension(emu::pathFromUtf8(romPath)));
+    if (!descriptor) {
+        std::fprintf(stderr, "error: no matching system (use --list / --system)\n");
+        return 1;
+    }
+    if (rom.empty() && !descriptor->romOptional) {
+        std::fprintf(stderr, "error: system '%s' needs a ROM\n", descriptor->id.c_str());
+        return 1;
+    }
+
+    auto system = descriptor->create();
+    emu::LoadOptions options;
+    options.romName = emu::pathToUtf8(emu::pathFromUtf8(romPath).filename());
+    if (auto result = system->loadRom(rom, options); !result) {
+        std::fprintf(stderr, "error: %s\n", result.error.c_str());
+        return 1;
+    }
+
+    const auto& layout = system->info().input;
+    emu::InputState input;
+    for (const auto& name : held) {
+        bool found = false;
+        for (std::size_t b = 0; b < layout.buttons.size(); ++b) {
+            if (layout.buttons[b].name == name) {
+                input.set(b, true);
+                found = true;
+            }
+        }
+        if (!found) {
+            std::fprintf(stderr, "error: system '%s' has no button '%s'\n", descriptor->id.c_str(), name.c_str());
+            return 1;
+        }
+    }
+    system->setInput(0, input);
+
+    std::uint64_t audioHash = emu::fnv1a64({});
+    std::vector<std::int16_t> audio(1 << 16);
+    std::size_t audioSamples = 0;
+    for (long f = 0; f < frames; ++f) {
+        system->runFrame();
+        while (const std::size_t n = system->readAudio(audio)) {
+            audioHash = emu::fnv1a64({reinterpret_cast<const std::uint8_t*>(audio.data()), n * sizeof(std::int16_t)},
+                                     audioHash);
+            audioSamples += n;
+        }
+    }
+
+    const emu::FrameView frame = system->frame();
+    std::printf("system:  %s\n", descriptor->id.c_str());
+    std::printf("frames:  %ld\n", frames);
+    std::printf("video:   %dx%d  hash %016llx\n", frame.width, frame.height,
+                static_cast<unsigned long long>(emu::hashFrame(frame)));
+    std::printf("audio:   %zu samples  hash %016llx\n", audioSamples, static_cast<unsigned long long>(audioHash));
+
+    if (!ppmPath.empty() && !emu::writePpm(emu::pathFromUtf8(ppmPath), frame)) {
+        std::fprintf(stderr, "error: cannot write '%s'\n", ppmPath.c_str());
+        return 1;
+    }
+    return 0;
+}
