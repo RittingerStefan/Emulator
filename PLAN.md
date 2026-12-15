@@ -94,9 +94,17 @@ tests/           unit tests + generic per-system conformance tests (+ CPU suites
 - [x] Unit tests + generic system conformance tests (determinism, save-state round-trip)
 - [x] GitHub Actions CI (Windows + Linux)
 
-### Phase 1 — CHIP-8 (≈1 week)
+### Phase 1 — CHIP-8  ✅ done
 Tiny virtual machine; validates the core interface end to end (ROM load, frame loop, video,
 beeper, 16-key keypad input, save states). Fix interface flaws now while they are cheap.
+- [x] Interpreter (`systems/chip8/Machine`) with all 35 opcodes, FX0A press-and-release
+- [x] Quirks: COSMAC VIP and Modern (CHIP-48 / SUPER-CHIP) profiles, selectable speed
+- [x] Passes Timendus' test suite (logo, IBM, corax+, flags, quirks) in both profiles;
+      verified by eye, then recorded as frame-hash regression tests
+- [x] Interface changes found along the way: generic `SystemOption`s (frontend menu,
+      `--option` in emu-headless), `LoadOptions::entropySeed` for reproducible randomness
+- [x] Conformance tests now also run systems that need a ROM (`tests/roms/<id>/conformance.*`)
+- [ ] Later: SUPER-CHIP / XO-CHIP extensions (128x64, scrolling), remembering options per game
 
 ### Phase 2 — 6502 + NES (6–10 weeks)
 1. 6502 core validated with Tom Harte's SingleStepTests, Klaus Dormann's functional test,
@@ -138,7 +146,10 @@ Shaders / scaling filters, config files, error handling, documentation.
 3. Add `emu_add_system(<name>)` to `systems/CMakeLists.txt`.
 4. Describe the controller in `SystemInfo::input` (buttons with standard-button hints); the
    frontend derives default key bindings from it.
-5. Add test ROMs + expected hashes under `tests/roms/<name>/`.
+5. Declare user-facing settings (compatibility, speed, ...) as `SystemInfo::options`.
+6. If the system needs a ROM, add a small redistributable `tests/roms/<name>/conformance.*`
+   so the generic conformance tests can run it; add third-party test suites (downloaded at
+   configure time) with expected frame hashes in `tests/systems/<name>/`.
 
 No frontend changes. If one is needed, the core API is missing something.
 

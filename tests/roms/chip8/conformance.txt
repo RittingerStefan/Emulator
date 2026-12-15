@@ -1,0 +1,38 @@
+conformance.ch8 - hand-assembled CHIP-8 program used by tests/systems/ConformanceTests.cpp.
+It exercises random numbers, font sprites, drawing, keys, the sound and delay timers, so the
+generic determinism / save-state tests have something non-trivial to run. Public domain.
+
+addr  opcode  instruction           comment
+0200  00E0    CLS
+0202  6A20    LD   VA, 32           cursor x
+0204  6B10    LD   VB, 16           cursor y
+0206  C70F    RND  V7, 0x0F         loop: random hex digit...
+0208  F729    LD   F, V7            ...I = its font sprite
+020A  C83F    RND  V8, 63           random x
+020C  C91F    RND  V9, 31           random y
+020E  D895    DRW  V8, V9, 5        draw the digit
+0210  6005    LD   V0, 5
+0212  E0A1    SKNP V0               key 5 held -> beep
+0214  F018    LD   ST, V0
+0216  6102    LD   V1, 2
+0218  E1A1    SKNP V1               key 2 -> up
+021A  7BFF    ADD  VB, -1
+021C  6108    LD   V1, 8
+021E  E1A1    SKNP V1               key 8 -> down
+0220  7B01    ADD  VB, 1
+0222  6104    LD   V1, 4
+0224  E1A1    SKNP V1               key 4 -> left
+0226  7AFF    ADD  VA, -1
+0228  6106    LD   V1, 6
+022A  E1A1    SKNP V1               key 6 -> right
+022C  7A01    ADD  VA, 1
+022E  A240    LD   I, 0x240
+0230  DAB4    DRW  VA, VB, 4        draw the cursor
+0232  6302    LD   V3, 2
+0234  F315    LD   DT, V3
+0236  F307    LD   V3, DT           wait: until the delay timer expires
+0238  3300    SE   V3, 0
+023A  1236    JP   0x236
+023C  1206    JP   0x206            next iteration
+023E  0000    (padding)
+0240  F09090F0                      cursor sprite

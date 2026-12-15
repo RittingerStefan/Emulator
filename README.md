@@ -4,8 +4,8 @@ A multi-platform retro emulator built around a single `emu::ISystem` interface, 
 platforms can be added without touching the frontend. See [PLAN.md](PLAN.md) for the
 architecture and roadmap.
 
-**Status:** Phase 0 (foundations) done — core API, SDL3 + Dear ImGui frontend, headless
-runner, tests, CI. The only system so far is a development *test card*; CHIP-8 is next.
+**Status:** Phase 1 done. Systems: **CHIP-8** (passes Timendus' test suite) and a development
+*test card*. Next: 6502 CPU + NES (Phase 2).
 
 ## Building
 
@@ -54,11 +54,29 @@ shows the bindings for the running system.
 Save files, save states and settings are stored in the user data folder
 (`%APPDATA%\Licenta\Emulator` on Windows), shown in *Help > About*.
 
+## CHIP-8
+
+The 16-key hex keypad is mapped to the left-hand block of the keyboard:
+
+```
+CHIP-8 keypad      keyboard
+ 1 2 3 C           1 2 3 4
+ 4 5 6 D           Q W E R
+ 7 8 9 E           A S D F
+ A 0 B F           Z X C V
+```
+
+On a gamepad, the d-pad sends 2/4/6/8 and the right face button sends 5. *Emulation >
+Compatibility* switches between the original COSMAC VIP behaviour (default) and the
+*Modern* behaviour most newer programs expect; if a game misbehaves, try the other one.
+*Emulation > Speed* sets the instructions per frame. Choices last for the session.
+
 ## Headless runner
 
 ```sh
 emu-headless --list
 emu-headless --system testcard --frames 120 --hold A --ppm out.ppm
+emu-headless game.ch8 --option profile=1 --hold "Key 5" --frames 600
 ```
 
 Prints hashes of the final frame and of all audio produced, used for regression tests.
@@ -77,9 +95,10 @@ tests/        unit tests + conformance tests run against every registered system
 ## Adding a platform
 
 1. Create `systems/<name>/` with a class implementing `emu::ISystem` and a
-   `emu::systems::<name>::registerSystem(SystemRegistry&)` function (see `systems/testcard`).
+   `emu::systems::<name>::registerSystem(SystemRegistry&)` function (see `systems/chip8`).
 2. Add `emu_add_system(<name>)` to `systems/CMakeLists.txt`.
-3. Done — the frontend, headless runner and conformance tests pick it up automatically.
+3. If it needs a ROM, add a small redistributable `tests/roms/<name>/conformance.*`.
+4. Done — the frontend, headless runner and conformance tests pick it up automatically.
 
 ## Legal
 

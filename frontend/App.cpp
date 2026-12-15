@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
 
 namespace frontend {
 
@@ -118,8 +119,16 @@ bool App::startSystem(const emu::SystemDescriptor& descriptor, std::vector<std::
     }
 
     auto system = descriptor.create();
+
+    // Options chosen earlier in this session for this system (set before loading so they
+    // already apply at power-on).
+    if (auto it = optionChoices_.find(descriptor.id); it != optionChoices_.end())
+        for (const auto& [id, choice] : it->second)
+            system->setOption(id, choice);
+
     emu::LoadOptions options;
     options.romName = emu::pathToUtf8(romPath.filename());
+    options.entropySeed = (std::uint64_t{std::random_device{}()} << 32) ^ std::random_device{}();
     options.loadAuxFile = [this, romDir = romPath.parent_path()](std::string_view name)
         -> std::optional<std::vector<std::uint8_t>> {
         // BIOS / boot ROMs: next to the ROM first, then in the user's bios folder.
@@ -511,6 +520,7 @@ float App::drawMenuBar()
                     stateSlot_ = i;
             ImGui::EndMenu();
         }
+        drawOptionsMenu();
         ImGui::EndMenu();
     }
 
@@ -540,6 +550,31 @@ float App::drawMenuBar()
     const float height = ImGui::GetWindowSize().y;
     ImGui::EndMainMenuBar();
     return height;
+}
+
+void App::drawOptionsMenu()
+{
+    const auto& options = system_->info().options;
+    if (options.empty())
+        return;
+    ImGui::Separator();
+    for (const auto& option : options) {
+        if (!ImGui::BeginMenu(option.name.c_str()))
+            continue;
+        if (!option.description.empty())
+            ImGui::TextDisabled("%s", option.description.c_str());
+        const int current = system_->getOption(option.id);
+        for (int c = 0; c < static_cast<int>(option.choices.size()); ++c) {
+            const std::string label = option.choices[static_cast<std::size_t>(c)] +
+                                      (c == option.defaultChoice ? "  (default)" : "");
+            if (ImGui::MenuItem(label.c_str(), nullptr, current == c)) {
+                system_->setOption(option.id, c);
+                optionChoices_[descriptor_->id][option.id] = c;
+                notify(option.name + ": " + option.choices[static_cast<std::size_t>(c)]);
+            }
+        }
+        ImGui::EndMenu();
+    }
 }
 
 void App::drawWindows()

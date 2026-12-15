@@ -1,7 +1,8 @@
 // Generic checks that every registered system must pass. They run automatically for each
 // system added with emu_add_system(), so a new platform gets them for free.
 //
-// Systems that need a ROM are skipped until test ROMs are wired in (tests/roms/<id>/).
+// Systems that need a ROM must provide a small freely redistributable program as
+// tests/roms/<id>/conformance.<ext>; ideally one that reacts to input, draws and makes sound.
 
 #include "emu/StateFile.h"
 #include "emu/SystemRegistry.h"
@@ -9,6 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
 #include <memory>
 #include <vector>
 
@@ -24,11 +26,27 @@ const emu::SystemRegistry& registry()
     return r;
 }
 
+std::vector<std::uint8_t> conformanceRom(const emu::SystemDescriptor& d)
+{
+    const std::filesystem::path dir = std::filesystem::path(EMU_TEST_ROM_DIR) / d.id;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (entry.path().stem() == "conformance" && entry.path().extension() != ".txt")
+            if (auto data = emu::readFile(entry.path()))
+                return *data;
+    }
+    return {};
+}
+
 std::unique_ptr<emu::ISystem> boot(const emu::SystemDescriptor& d)
 {
+    const auto rom = conformanceRom(d);
+    INFO("system '" << d.id << "' needs tests/roms/" << d.id << "/conformance.*");
+    REQUIRE((d.romOptional || !rom.empty()));
+
     auto system = d.create();
     REQUIRE(system != nullptr);
-    const auto result = system->loadRom({}, {});
+    const auto result = system->loadRom(rom, {});
     INFO(result.error);
     REQUIRE(result.ok);
     return system;
@@ -70,8 +88,6 @@ template <class Fn>
 void forEachBootableSystem(Fn&& fn)
 {
     for (const auto& d : registry().all()) {
-        if (!d.romOptional)
-            continue; // TODO(phase 1+): run these with test ROMs
         DYNAMIC_SECTION(d.id) { fn(d); }
     }
 }
@@ -160,5 +176,38 @@ TEST_CASE("a corrupt save state is rejected and leaves the system untouched")
         CHECK_THROWS_AS(emu::loadSystemState(*system, wrongMagic), emu::StateError);
 
         CHECK(emu::saveSystemState(*system) == before);
+    });
+}
+
+TEST_CASE("options start at their default and accept every choice")
+{
+    forEachBootableSystem([](const emu::SystemDescriptor& d) {
+        auto system = boot(d);
+        for (const auto& option : system->info().options) {
+            INFO("option " << option.id);
+            REQUIRE_FALSE(option.choices.empty());
+            CHECK(system->getOption(option.id) == option.defaultChoice);
+            for (int c = 0; c < static_cast<int>(option.choices.size()); ++c) {
+                system->setOption(option.id, c);
+                CHECK(system->getOption(option.id) == c);
+                run(*system, 0, 10); // every choice must at least run
+            }
+            system->setOption(option.id, static_cast<int>(option.choices.size())); // out of range: ignored
+            CHECK(system->getOption(option.id) == static_cast<int>(option.choices.size()) - 1);
+        }
+    });
+}
+
+TEST_CASE("the entropy seed makes runs reproducible")
+{
+    forEachBootableSystem([](const emu::SystemDescriptor& d) {
+        const auto rom = conformanceRom(d);
+        emu::LoadOptions options;
+        options.entropySeed = 12345;
+        auto a = d.create();
+        auto b = d.create();
+        REQUIRE(a->loadRom(rom, options).ok);
+        REQUIRE(b->loadRom(rom, options).ok);
+        CHECK(run(*a, 0, 120) == run(*b, 0, 120));
     });
 }

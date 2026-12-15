@@ -5,8 +5,10 @@
 //     --system <id>        force a system instead of auto-detecting it from the ROM
 //     --frames <n>         frames to run (default 60)
 //     --hold <button>      keep a button pressed for the whole run (repeatable)
+//     --option <id>=<n>    set a system option to choice n (repeatable)
+//     --seed <n>           entropy seed (default 0, for reproducible runs)
 //     --ppm <file>         write the final frame as a PPM image
-//     --list               list the available systems
+//     --list               list the available systems and their options
 
 #include "emu/SystemRegistry.h"
 #include "emu/Util.h"
@@ -21,7 +23,8 @@ namespace {
 int usage()
 {
     std::fprintf(stderr,
-                 "usage: emu-headless [--system id] [--frames n] [--hold button]... [--ppm file] [rom]\n"
+                 "usage: emu-headless [--system id] [--frames n] [--hold button]... [--option id=n]...\n"
+                 "                    [--seed n] [--ppm file] [rom]\n"
                  "       emu-headless --list\n");
     return 2;
 }
@@ -35,14 +38,25 @@ int main(int argc, char** argv)
 
     std::string systemId, romPath, ppmPath;
     std::vector<std::string> held;
+    std::vector<std::pair<std::string, int>> optionValues;
+    std::uint64_t seed = 0;
     long frames = 60;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool hasValue = i + 1 < argc;
         if (arg == "--list") {
-            for (const auto& s : registry.all())
+            for (const auto& s : registry.all()) {
                 std::printf("%-12s %s\n", s.id.c_str(), s.name.c_str());
+                const auto instance = s.create(); // keep alive: info() refers into it
+                for (const auto& o : instance->info().options) {
+                    std::printf("    --option %s=<n>   %s:", o.id.c_str(), o.name.c_str());
+                    for (std::size_t c = 0; c < o.choices.size(); ++c)
+                        std::printf("  %zu=%s%s", c, o.choices[c].c_str(),
+                                    static_cast<int>(c) == o.defaultChoice ? "*" : "");
+                    std::printf("\n");
+                }
+            }
             return 0;
         } else if (arg == "--system" && hasValue) {
             systemId = argv[++i];
@@ -50,6 +64,14 @@ int main(int argc, char** argv)
             frames = std::strtol(argv[++i], nullptr, 10);
         } else if (arg == "--hold" && hasValue) {
             held.emplace_back(argv[++i]);
+        } else if (arg == "--option" && hasValue) {
+            const std::string value = argv[++i];
+            const auto eq = value.find('=');
+            if (eq == std::string::npos)
+                return usage();
+            optionValues.emplace_back(value.substr(0, eq), std::atoi(value.c_str() + eq + 1));
+        } else if (arg == "--seed" && hasValue) {
+            seed = std::strtoull(argv[++i], nullptr, 10);
         } else if (arg == "--ppm" && hasValue) {
             ppmPath = argv[++i];
         } else if (!arg.empty() && arg[0] != '-' && romPath.empty()) {
@@ -84,8 +106,17 @@ int main(int argc, char** argv)
     }
 
     auto system = descriptor->create();
+    for (const auto& [id, choice] : optionValues) {
+        system->setOption(id, choice);
+        if (system->getOption(id) != choice) {
+            std::fprintf(stderr, "error: invalid option %s=%d (see --list)\n", id.c_str(), choice);
+            return 1;
+        }
+    }
+
     emu::LoadOptions options;
     options.romName = emu::pathToUtf8(emu::pathFromUtf8(romPath).filename());
+    options.entropySeed = seed;
     if (auto result = system->loadRom(rom, options); !result) {
         std::fprintf(stderr, "error: %s\n", result.error.c_str());
         return 1;

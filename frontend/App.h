@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -61,6 +62,7 @@ private:
     // --- drawing ---------------------------------------------------------------------
     void drawGame(float topInset);
     float drawMenuBar();
+    void drawOptionsMenu();
     void drawWindows();
     void drawNotifications();
     void notify(std::string message);
@@ -86,6 +88,9 @@ private:
 
     std::filesystem::path userDir_;
     std::string imguiIniPath_;
+
+    // System options picked in the UI, per system id (kept for the session).
+    std::map<std::string, std::map<std::string, int>> optionChoices_;
 
     bool running_ = true;
     bool paused_ = false;
