@@ -1,0 +1,173 @@
+conformance.nes - hand-assembled NES program used by tests/systems/ConformanceTests.cpp.
+It uploads tiles to CHR RAM, sets the palettes, fills a nametable, then every frame (in the
+NMI handler) does an OAM DMA, scrolls the background, reads controller 1, moves a sprite
+with the d-pad, plays a square wave while A is held and noise while B is held. That gives
+the generic determinism / save-state tests rendering, sprites, input and audio to cover.
+Public domain.
+
+iNES header: 4E 45 53 1A 01 00 00 00 00 00 00 00 00 00 00 00
+(16 KiB PRG ROM at $C000, mirrored at $8000; no CHR ROM = 8 KiB CHR RAM; mapper 0; horizontal
+mirroring, so the horizontal scroll wraps around one nametable). The ROM is regenerated from
+this listing by make-conformance.ps1, which places every line's bytes at its address and
+checks the hand assembly (opcodes, operands, branch offsets, addresses).
+
+Zero page: $00 frame counter, $01 buttons (bit 7..0 = A B Select Start Up Down Left Right),
+$02 temporary. $0200-$02FF: OAM buffer.
+
+addr  bytes     instruction         comment
+C000  78        SEI                 reset:
+C001  D8        CLD
+C002  A2 FF     LDX #$FF
+C004  9A        TXS
+C005  E8        INX                 X = 0
+C006  8E 00 20  STX $2000           NMI off
+C009  8E 01 20  STX $2001           rendering off
+C00C  8E 10 40  STX $4010           no DMC IRQ
+C00F  A9 40     LDA #$40
+C011  8D 17 40  STA $4017           no frame IRQ
+C014  2C 02 20  BIT $2002           clear a stale vblank flag
+C017  2C 02 20  BIT $2002           wait for vblank 1
+C01A  10 FB     BPL $C017
+C01C  A9 00     LDA #$00
+C01E  95 00     STA $00,X           clear zero page
+C020  E8        INX
+C021  D0 FB     BNE $C01E
+C023  A9 FF     LDA #$FF
+C025  9D 00 02  STA $0200,X         hide all sprites (Y = $FF)
+C028  E8        INX
+C029  D0 FA     BNE $C025
+C02B  2C 02 20  BIT $2002           wait for vblank 2: the PPU is ready
+C02E  10 FB     BPL $C02B
+C030  A9 00     LDA #$00            CHR RAM $0000: tiles 0-3
+C032  8D 06 20  STA $2006
+C035  A9 00     LDA #$00
+C037  8D 06 20  STA $2006
+C03A  A2 00     LDX #$00
+C03C  BD 32 C1  LDA $C132,X
+C03F  8D 07 20  STA $2007
+C042  E8        INX
+C043  E0 40     CPX #$40
+C045  D0 F5     BNE $C03C
+C047  A9 3F     LDA #$3F            palettes at $3F00
+C049  8D 06 20  STA $2006
+C04C  A9 00     LDA #$00
+C04E  8D 06 20  STA $2006
+C051  A2 00     LDX #$00
+C053  BD 72 C1  LDA $C172,X
+C056  8D 07 20  STA $2007
+C059  E8        INX
+C05A  E0 20     CPX #$20
+C05C  D0 F5     BNE $C053
+C05E  A9 20     LDA #$20            nametable $2000 (+ attributes): 4 pages
+C060  8D 06 20  STA $2006
+C063  A9 00     LDA #$00
+C065  8D 06 20  STA $2006
+C068  A0 04     LDY #$04
+C06A  A2 00     LDX #$00
+C06C  8A        TXA                 byte = ((X >> 2) + Y + carry) & 3
+C06D  4A        LSR A
+C06E  4A        LSR A
+C06F  85 02     STA $02
+C071  98        TYA
+C072  65 02     ADC $02
+C074  29 03     AND #$03
+C076  8D 07 20  STA $2007
+C079  E8        INX
+C07A  D0 F0     BNE $C06C
+C07C  88        DEY
+C07D  D0 ED     BNE $C06C
+C07F  A2 00     LDX #$00            two sprites into the OAM buffer
+C081  BD 92 C1  LDA $C192,X
+C084  9D 00 02  STA $0200,X
+C087  E8        INX
+C088  E0 08     CPX #$08
+C08A  D0 F5     BNE $C081
+C08C  A9 09     LDA #$09            APU: pulse 1 + noise on
+C08E  8D 15 40  STA $4015
+C091  A9 B0     LDA #$B0            pulse 1: duty 50%, length halted, constant volume 0
+C093  8D 00 40  STA $4000
+C096  A9 00     LDA #$00
+C098  8D 01 40  STA $4001           no sweep
+C09B  8D 02 40  STA $4002
+C09E  A9 F9     LDA #$F9            period high = 1, load the length counter
+C0A0  8D 03 40  STA $4003
+C0A3  A9 30     LDA #$30            noise: length halted, constant volume 0
+C0A5  8D 0C 40  STA $400C
+C0A8  A9 F8     LDA #$F8
+C0AA  8D 0F 40  STA $400F
+C0AD  2C 02 20  BIT $2002
+C0B0  A9 80     LDA #$80            NMI on
+C0B2  8D 00 20  STA $2000
+C0B5  A9 1E     LDA #$1E            background + sprites on, also in the left 8 pixels
+C0B7  8D 01 20  STA $2001
+C0BA  4C BA C0  JMP $C0BA           main loop: everything happens in the NMI
+C0BD  48        PHA                 nmi:
+C0BE  8A        TXA
+C0BF  48        PHA
+C0C0  A9 00     LDA #$00
+C0C2  8D 03 20  STA $2003
+C0C5  A9 02     LDA #$02
+C0C7  8D 14 40  STA $4014           OAM DMA from $0200
+C0CA  E6 00     INC $00             frame counter
+C0CC  AD 02 20  LDA $2002           reset the $2005 latch
+C0CF  A5 00     LDA $00
+C0D1  8D 05 20  STA $2005           scroll x = frame counter
+C0D4  A9 00     LDA #$00
+C0D6  8D 05 20  STA $2005           scroll y = 0
+C0D9  A9 80     LDA #$80
+C0DB  8D 00 20  STA $2000           nametable $2000, NMI on
+C0DE  A9 01     LDA #$01            read controller 1
+C0E0  8D 16 40  STA $4016
+C0E3  4A        LSR A
+C0E4  8D 16 40  STA $4016
+C0E7  A2 08     LDX #$08
+C0E9  AD 16 40  LDA $4016
+C0EC  4A        LSR A
+C0ED  26 01     ROL $01
+C0EF  CA        DEX
+C0F0  D0 F7     BNE $C0E9
+C0F2  A5 01     LDA $01
+C0F4  4A        LSR A               Right
+C0F5  90 03     BCC $C0FA
+C0F7  EE 03 02  INC $0203
+C0FA  4A        LSR A               Left
+C0FB  90 03     BCC $C100
+C0FD  CE 03 02  DEC $0203
+C100  4A        LSR A               Down
+C101  90 03     BCC $C106
+C103  EE 00 02  INC $0200
+C106  4A        LSR A               Up
+C107  90 03     BCC $C10C
+C109  CE 00 02  DEC $0200
+C10C  A0 B0     LDY #$B0            A held -> pulse volume 15
+C10E  24 01     BIT $01             N = A, V = B
+C110  10 02     BPL $C114
+C112  A0 BF     LDY #$BF
+C114  8C 00 40  STY $4000
+C117  AD 03 02  LDA $0203           pitch follows the sprite's x position
+C11A  8D 02 40  STA $4002
+C11D  A0 30     LDY #$30            B held -> noise volume 15
+C11F  50 02     BVC $C123
+C121  A0 3F     LDY #$3F
+C123  8C 0C 40  STY $400C
+C126  A5 00     LDA $00
+C128  29 0F     AND #$0F
+C12A  8D 0E 40  STA $400E           noise period follows the frame counter
+C12D  68        PLA
+C12E  AA        TAX
+C12F  68        PLA
+C130  40        RTI
+C131  40        RTI                 irq: (never enabled)
+
+Tiles (2 bit planes each): 0 blank, 1 framed block, 2 stripes, 3 disc.
+C132  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+C142  FF 81 81 81 81 81 81 FF 00 7E 7E 7E 7E 7E 7E 00
+C152  AA 55 AA 55 AA 55 AA 55 0F 0F 0F 0F F0 F0 F0 F0
+C162  3C 7E FF FF FF FF 7E 3C 00 3C 7E 7E 7E 7E 3C 00
+Palettes: background 0-3, sprites 0-3.
+C172  0F 01 11 21 0F 06 16 26 0F 09 19 29 0F 03 13 23
+C182  0F 27 38 30 0F 14 24 34 0F 1A 2A 3A 0F 00 10 20
+Sprites (Y, tile, attributes, X): a framed block, and stripes flipped horizontally in palette 1.
+C192  70 01 00 78 40 02 41 40
+Vectors: NMI $C0BD, RESET $C000, IRQ $C131.
+FFFA  BD C0 00 C0 31 C1

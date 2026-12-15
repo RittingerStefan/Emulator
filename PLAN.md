@@ -106,13 +106,26 @@ beeper, 16-key keypad input, save states). Fix interface flaws now while they ar
 - [x] Conformance tests now also run systems that need a ROM (`tests/roms/<id>/conformance.*`)
 - [ ] Later: SUPER-CHIP / XO-CHIP extensions (128x64, scrolling), remembering options per game
 
-### Phase 2 — 6502 + NES (6–10 weeks)
-1. 6502 core validated with Tom Harte's SingleStepTests, Klaus Dormann's functional test,
-   `nestest.nes`.
-2. iNES / NES 2.0 loader, mapper interface; NROM (0), MMC1 (1), UxROM (2), CNROM (3), MMC3 (4).
-3. PPU: background → sprites → sprite-0 hit → scrolling ("loopy" registers); blargg PPU tests.
-4. APU: pulse, triangle, noise, DMC, frame counter.
-5. Battery saves.
+### Phase 2 — 6502 + NES  ✅ done
+- [x] 6502 core (`components/cpu/6502`): header-only template over a `Bus`, cycle-by-cycle bus
+      accesses (dummy reads/writes), NMOS and Ricoh 2A03 variants, undocumented opcodes,
+      interrupt edge cases (NMI hijacking BRK/IRQ, CLI/SEI latency, branch delay), disassembler.
+      Passes Tom Harte's SingleStepTests (all 256 NMOS opcodes + 2A03 variants), Klaus
+      Dormann's functional test and `nestest.nes` against its reference log
+- [x] iNES / NES 2.0 loader, mapper interface; NROM (0), MMC1 (1), UxROM (2), CNROM (3),
+      MMC3 (4), AxROM (7); CHR RAM; battery-backed PRG RAM as `.sav`
+- [x] PPU: dot-based renderer, sprites, sprite-0 hit, "loopy" scrolling, odd-frame skip,
+      open bus, OAM DMA
+- [x] APU: pulse, triangle, noise, DMC (with DMA stalls), frame counter, IRQs
+- [x] blargg test ROMs all pass: CPU (instr_test-v5, instr_misc, instr_timing, cpu_interrupts_v2,
+      dummy reads / writes, exec space), PPU (ppu_vbl_nmi, ppu_open_bus, ppu_read_buffer,
+      oam_read, oam_stress), APU (apu_test, apu_reset), MMC3 (mmc3_test_2)
+- [x] Timing model: the PPU runs 3 dots per CPU cycle around each memory access; the CPU sees
+      the PPU's NMI and the mapper's IRQ one dot late and the APU IRQ one cycle late (each
+      found by a blargg timing test)
+- [x] Hand-assembled conformance ROM (`tests/roms/nes`, with a checking build script)
+- [ ] Later: PAL timing, more mappers, sprite-hit / sprite-overflow test ROMs, wider game
+      testing in the frontend
 
 ### Phase 3 — Frontend features (2–3 weeks, parallel with Phase 2)
 Rewind (ring buffer of states), fast-forward, frame advance, screenshots, key/gamepad

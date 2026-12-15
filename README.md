@@ -4,8 +4,9 @@ A multi-platform retro emulator built around a single `emu::ISystem` interface, 
 platforms can be added without touching the frontend. See [PLAN.md](PLAN.md) for the
 architecture and roadmap.
 
-**Status:** Phase 1 done. Systems: **CHIP-8** (passes Timendus' test suite) and a development
-*test card*. Next: 6502 CPU + NES (Phase 2).
+**Status:** Phase 2 done. Systems: **NES** (passes blargg's CPU, PPU, APU and MMC3 test ROMs;
+its 6502 core passes Tom Harte's SingleStepTests), **CHIP-8** (passes Timendus' test suite)
+and a development *test card*. Next: frontend features (Phase 3).
 
 ## Building
 
@@ -23,6 +24,11 @@ ctest --preset debug
 ```
 
 Binaries end up in `build/<preset>/bin/`.
+
+The first configure also downloads third-party test ROMs (pinned versions, never committed)
+into the build folder; turn this off with `-DEMU_FETCH_TEST_ROMS=OFF`. Tom Harte's 6502
+SingleStepTests are about 1.2 GB, so they are opt-in: `-DEMU_FETCH_6502_TESTS=ON`, or point
+`-DEMU_SST_65X02_DIR=<folder>` at an existing checkout of the 65x02 repository.
 
 > Tip: the repository lives in OneDrive; consider excluding `build/` from syncing, it
 > contains thousands of files.
@@ -54,6 +60,13 @@ shows the bindings for the running system.
 Save files, save states and settings are stored in the user data folder
 (`%APPDATA%\Licenta\Emulator` on Windows), shown in *Help > About*.
 
+## NES
+
+NTSC NES with two controllers (port 1 = keyboard + first gamepad, port 2 = second gamepad),
+using the standard bindings above (X / Z = A / B, Enter / RShift = Start / Select).
+Supported cartridge boards: NROM (mapper 0), MMC1 (1), UxROM (2), CNROM (3), MMC3 (4) and
+AxROM (7), in iNES or NES 2.0 files. Battery-backed cartridge RAM is saved as a `.sav` file.
+
 ## CHIP-8
 
 The 16-key hex keypad is mapped to the left-hand block of the keyboard:
@@ -77,6 +90,7 @@ Compatibility* switches between the original COSMAC VIP behaviour (default) and 
 emu-headless --list
 emu-headless --system testcard --frames 120 --hold A --ppm out.ppm
 emu-headless game.ch8 --option profile=1 --hold "Key 5" --frames 600
+emu-headless tests/roms/nes/conformance.nes --hold Right --frames 120 --ppm out.ppm
 ```
 
 Prints hashes of the final frame and of all audio produced, used for regression tests.
