@@ -48,6 +48,21 @@ public:
     int dot() const { return dot_; }
     std::uint64_t frame() const { return frame_; }
 
+    // --- debugger access: no side effects, no time passing ------------------------------
+    struct Registers {
+        std::uint8_t ctrl, mask, status, oamAddr;
+        std::uint16_t v, t;
+        std::uint8_t fineX;
+        bool w;
+    };
+    Registers registers() const { return {ctrl_, mask_, status_, oamAddr_, v_, t_, fineX_, w_}; }
+    // PPU address space $0000-$3FFF (pattern tables, nametables, palette).
+    std::uint8_t peekMemory(std::uint16_t address) const;
+    void pokeMemory(std::uint16_t address, std::uint8_t value);
+    std::array<std::uint8_t, 256>& oam() { return oam_; }
+    std::array<std::uint8_t, 32>& paletteRam() { return palette_; }
+    std::array<std::uint8_t, 4096>& nametableRam() { return vram_; }
+
     template <class Self, class Archive>
     static void serialize(Self& self, Archive& ar)
     {

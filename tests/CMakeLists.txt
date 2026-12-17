@@ -5,6 +5,8 @@ set(EMU_SST_65X02_DIR "" CACHE PATH "Checkout of github.com/SingleStepTests/65x0
 add_executable(emu_tests
     core/StateTests.cpp
     core/RegistryTests.cpp
+    core/RewindTests.cpp
+    core/PngTests.cpp
     systems/ConformanceTests.cpp
     systems/chip8/MachineTests.cpp
     systems/chip8/TestSuiteTests.cpp

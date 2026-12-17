@@ -3,6 +3,7 @@
 // CHIP-8 as an emu::ISystem: runs a configurable number of instructions per 60 Hz frame,
 // ticks the timers, renders the 64x32 display and generates the beeper tone.
 
+#include "Chip8Debugger.h"
 #include "Machine.h"
 
 #include "emu/ISystem.h"
@@ -33,6 +34,7 @@ public:
     void loadState(StateReader& in) override;
     int getOption(std::string_view id) const override;
     void setOption(std::string_view id, int choice) override;
+    IDebugger* debugger() override { return &debugger_; }
 
     int instructionsPerFrame() const;
 
@@ -41,6 +43,8 @@ public:
     const Machine& machine() const { return machine_; }
 
 private:
+    friend class Chip8Debugger;
+
     template <class Self, class Archive>
     static void serialize(Self& self, Archive& ar)
     {
@@ -50,6 +54,7 @@ private:
         ar.io(self.speed_);
         ar.io(self.tonePhase_);
         ar.io(self.seed_);
+        ar.io(self.executed_);
     }
 
     void render();
@@ -62,8 +67,11 @@ private:
     std::int32_t profile_ = CosmacVip;
     std::int32_t speed_ = 0;      // index into kSpeeds (set in the constructor)
     std::uint32_t tonePhase_ = 0; // 16.16 fixed point
+    std::int32_t executed_ = 0;   // instructions already run in this frame (a breakpoint may stop mid-frame)
     FrameBuffer frame_;
     AudioBuffer audio_;
+    DebugControl debug_;
+    Chip8Debugger debugger_{*this};
 };
 
 } // namespace emu::systems::chip8

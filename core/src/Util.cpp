@@ -1,6 +1,7 @@
 #include "emu/Util.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <fstream>
 
@@ -97,6 +98,232 @@ bool writePpm(const std::filesystem::path& path, const FrameView& frame)
         }
     }
     return writeFile(path, data);
+}
+
+} // namespace emu
+
+// --- PNG ------------------------------------------------------------------------------
+
+namespace emu {
+
+std::uint32_t crc32(std::span<const std::uint8_t> data, std::uint32_t crc)
+{
+    static const auto table = [] {
+        std::array<std::uint32_t, 256> t{};
+        for (std::uint32_t n = 0; n < 256; ++n) {
+            std::uint32_t c = n;
+            for (int k = 0; k < 8; ++k)
+                c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[n] = c;
+        }
+        return t;
+    }();
+    crc = ~crc;
+    for (std::uint8_t b : data)
+        crc = table[(crc ^ b) & 0xFF] ^ (crc >> 8);
+    return ~crc;
+}
+
+std::uint32_t adler32(std::span<const std::uint8_t> data, std::uint32_t adler)
+{
+    std::uint32_t a = adler & 0xFFFF, b = adler >> 16;
+    for (std::uint8_t byte : data) {
+        a = (a + byte) % 65521;
+        b = (b + a) % 65521;
+    }
+    return (b << 16) | a;
+}
+
+namespace {
+
+// Writes bits least-significant first, as deflate requires.
+class BitWriter {
+public:
+    explicit BitWriter(std::vector<std::uint8_t>& out) : out_(out) {}
+
+    void bits(std::uint32_t value, int count)
+    {
+        for (int i = 0; i < count; ++i) {
+            acc_ |= ((value >> i) & 1u) << used_;
+            if (++used_ == 8)
+                flushByte();
+        }
+    }
+
+    // Huffman codes are defined most-significant bit first.
+    void code(std::uint32_t value, int count)
+    {
+        for (int i = count - 1; i >= 0; --i)
+            bits((value >> i) & 1u, 1);
+    }
+
+    void finish()
+    {
+        if (used_)
+            flushByte();
+    }
+
+private:
+    void flushByte()
+    {
+        out_.push_back(static_cast<std::uint8_t>(acc_));
+        acc_ = 0;
+        used_ = 0;
+    }
+
+    std::vector<std::uint8_t>& out_;
+    std::uint32_t acc_ = 0;
+    int used_ = 0;
+};
+
+constexpr std::array<std::uint16_t, 29> kLengthBase = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
+                                                       31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
+constexpr std::array<std::uint8_t, 29> kLengthExtra = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
+                                                       2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+constexpr std::array<std::uint16_t, 30> kDistBase = {1,    2,    3,    4,    5,    7,     9,     13,    17,  25,
+                                                     33,   49,   65,   97,   129,  193,   257,   385,   513, 769,
+                                                     1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+constexpr std::array<std::uint8_t, 30> kDistExtra = {0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
+                                                     6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
+
+void putSymbol(BitWriter& w, int symbol)
+{
+    if (symbol < 144)
+        w.code(static_cast<std::uint32_t>(0x30 + symbol), 8);
+    else if (symbol < 256)
+        w.code(static_cast<std::uint32_t>(0x190 + symbol - 144), 9);
+    else if (symbol < 280)
+        w.code(static_cast<std::uint32_t>(symbol - 256), 7);
+    else
+        w.code(static_cast<std::uint32_t>(0xC0 + symbol - 280), 8);
+}
+
+void putMatch(BitWriter& w, int length, int distance)
+{
+    int l = 28;
+    while (kLengthBase[static_cast<std::size_t>(l)] > length)
+        --l;
+    putSymbol(w, 257 + l);
+    w.bits(static_cast<std::uint32_t>(length - kLengthBase[static_cast<std::size_t>(l)]),
+           kLengthExtra[static_cast<std::size_t>(l)]);
+    int d = 29;
+    while (kDistBase[static_cast<std::size_t>(d)] > distance)
+        --d;
+    w.code(static_cast<std::uint32_t>(d), 5);
+    w.bits(static_cast<std::uint32_t>(distance - kDistBase[static_cast<std::size_t>(d)]),
+           kDistExtra[static_cast<std::size_t>(d)]);
+}
+
+// zlib stream: one fixed-Huffman deflate block, greedy LZ77 with hash chains.
+std::vector<std::uint8_t> zlibCompress(std::span<const std::uint8_t> in)
+{
+    constexpr int kWindow = 32768, kMaxLen = 258, kMinLen = 3, kMaxChain = 64;
+    constexpr int kHashBits = 15;
+    std::vector<std::uint8_t> out = {0x78, 0x01};
+    BitWriter w(out);
+    w.bits(1, 1); // final block
+    w.bits(1, 2); // fixed Huffman codes
+
+    const int n = static_cast<int>(in.size());
+    std::vector<int> head(1 << kHashBits, -1), prev(static_cast<std::size_t>(n), -1);
+    const auto hash = [&](int i) {
+        return static_cast<int>(((in[static_cast<std::size_t>(i)] << 10) ^ (in[static_cast<std::size_t>(i) + 1] << 5) ^
+                                 in[static_cast<std::size_t>(i) + 2]) &
+                                ((1 << kHashBits) - 1));
+    };
+    const auto insert = [&](int i) {
+        if (i + 2 < n) {
+            const int h = hash(i);
+            prev[static_cast<std::size_t>(i)] = head[static_cast<std::size_t>(h)];
+            head[static_cast<std::size_t>(h)] = i;
+        }
+    };
+
+    int i = 0;
+    while (i < n) {
+        int bestLen = 0, bestDist = 0;
+        if (i + kMinLen <= n) {
+            int candidate = head[static_cast<std::size_t>(hash(i))];
+            for (int chain = 0; candidate >= 0 && i - candidate <= kWindow && chain < kMaxChain; ++chain) {
+                int len = 0;
+                const int limit = std::min(kMaxLen, n - i);
+                while (len < limit && in[static_cast<std::size_t>(candidate + len)] == in[static_cast<std::size_t>(i + len)])
+                    ++len;
+                if (len > bestLen) {
+                    bestLen = len;
+                    bestDist = i - candidate;
+                    if (len == limit)
+                        break;
+                }
+                candidate = prev[static_cast<std::size_t>(candidate)];
+            }
+        }
+        if (bestLen >= kMinLen) {
+            putMatch(w, bestLen, bestDist);
+            for (int k = 0; k < bestLen; ++k)
+                insert(i + k);
+            i += bestLen;
+        } else {
+            putSymbol(w, in[static_cast<std::size_t>(i)]);
+            insert(i);
+            ++i;
+        }
+    }
+    putSymbol(w, 256); // end of block
+    w.finish();
+
+    const std::uint32_t adler = adler32(in);
+    for (int shift = 24; shift >= 0; shift -= 8)
+        out.push_back(static_cast<std::uint8_t>(adler >> shift));
+    return out;
+}
+
+void putBigEndian(std::vector<std::uint8_t>& out, std::uint32_t value)
+{
+    for (int shift = 24; shift >= 0; shift -= 8)
+        out.push_back(static_cast<std::uint8_t>(value >> shift));
+}
+
+void putChunk(std::vector<std::uint8_t>& png, const char* type, std::span<const std::uint8_t> data)
+{
+    putBigEndian(png, static_cast<std::uint32_t>(data.size()));
+    const std::size_t start = png.size();
+    png.insert(png.end(), type, type + 4);
+    png.insert(png.end(), data.begin(), data.end());
+    putBigEndian(png, crc32({png.data() + start, png.size() - start}));
+}
+
+} // namespace
+
+std::vector<std::uint8_t> encodePng(const FrameView& frame)
+{
+    // Raw image data: each row is a filter-type byte (0 = none) followed by RGB triples.
+    std::vector<std::uint8_t> raw;
+    raw.reserve(static_cast<std::size_t>(frame.height) * (1 + static_cast<std::size_t>(frame.width) * 3));
+    for (int y = 0; y < frame.height; ++y) {
+        raw.push_back(0);
+        const Pixel* row = frame.row(y);
+        for (int x = 0; x < frame.width; ++x) {
+            raw.push_back(static_cast<std::uint8_t>(row[x] >> 16));
+            raw.push_back(static_cast<std::uint8_t>(row[x] >> 8));
+            raw.push_back(static_cast<std::uint8_t>(row[x]));
+        }
+    }
+
+    std::vector<std::uint8_t> png = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+    std::vector<std::uint8_t> ihdr;
+    putBigEndian(ihdr, static_cast<std::uint32_t>(frame.width));
+    putBigEndian(ihdr, static_cast<std::uint32_t>(frame.height));
+    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0}); // 8-bit, truecolour, deflate, no filter, no interlace
+    putChunk(png, "IHDR", ihdr);
+    putChunk(png, "IDAT", zlibCompress(raw));
+    putChunk(png, "IEND", {});
+    return png;
+}
+
+bool writePng(const std::filesystem::path& path, const FrameView& frame)
+{
+    return writeFile(path, encodePng(frame));
 }
 
 } // namespace emu

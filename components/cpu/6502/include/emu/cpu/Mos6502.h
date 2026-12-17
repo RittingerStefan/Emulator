@@ -124,6 +124,9 @@ public:
     // True once a JAM/KIL opcode has halted the CPU; only reset() recovers.
     bool jammed() const { return jammed_; }
 
+    // True if the next step() runs an interrupt sequence instead of the instruction at pc.
+    bool interruptPending() const { return interruptPending_; }
+
     bool decimalSupported() const { return decimalSupported_; }
 
     template <class Self, class Archive>

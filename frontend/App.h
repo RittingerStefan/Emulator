@@ -1,8 +1,13 @@
 #pragma once
 
 #include "AudioOutput.h"
+#include "DebuggerUi.h"
+#include "Hotkeys.h"
 #include "InputMapper.h"
+#include "RomLibrary.h"
+#include "Settings.h"
 
+#include "emu/Rewind.h"
 #include "emu/SystemRegistry.h"
 
 #include <SDL3/SDL.h>
@@ -10,7 +15,6 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -51,12 +55,21 @@ private:
     void saveBattery();
     void saveStateSlot();
     void loadStateSlot();
+    void loadSettings();
+    void saveSettings();
+    void addRecent(const std::filesystem::path& path);
+    void takeScreenshot();
 
     // --- main loop -------------------------------------------------------------------
     void handleEvent(const SDL_Event& event);
-    void handleHotkey(const SDL_KeyboardEvent& key);
+    void handleHotkey(Action action);
+    bool hotkeysEnabled() const;
     void stepEmulation(double seconds);
     void runOneFrame();
+    bool rewindStep();
+    void drainAudio(bool play);
+    bool checkBreak();
+    void runDebuggerCommands();
     void updateVsyncLock();
 
     // --- drawing ---------------------------------------------------------------------
@@ -64,13 +77,19 @@ private:
     float drawMenuBar();
     void drawOptionsMenu();
     void drawWindows();
+    void drawControlsWindow();
+    void drawLibraryWindow();
     void drawNotifications();
     void notify(std::string message);
     void updateTitle();
+    std::string shortcut(Action action) const;
 
-    // --- file dialog (callback may arrive on another thread) -------------------------
+    // --- file dialogs (callbacks may arrive on another thread) -------------------------
+    enum class DialogKind { OpenRom, LibraryFolder };
     void showOpenDialog();
-    static void SDLCALL onDialogResult(void* userdata, const char* const* files, int filter);
+    void showFolderDialog();
+    static void SDLCALL onOpenDialogResult(void* userdata, const char* const* files, int filter);
+    static void SDLCALL onFolderDialogResult(void* userdata, const char* const* files, int filter);
 
     SDL_Window* window_;
     SDL_Renderer* renderer_;
@@ -82,19 +101,37 @@ private:
     std::unique_ptr<emu::ISystem> system_;
     std::filesystem::path romPath_; // empty when started without a ROM
 
+    Settings settings_;
+    Hotkeys hotkeys_;
+    std::optional<Action> hotkeyCapture_; // waiting for a new shortcut
     InputMapper input_;
     AudioOutput audio_;
     std::vector<std::int16_t> audioScratch_;
+    RomLibrary library_{registry_};
+    std::vector<std::string> recent_; // UTF-8 paths, most recent first
+    DebuggerUi debugger_;
+    std::vector<DebuggerUi::Command> debuggerCommands_;
 
     std::filesystem::path userDir_;
     std::string imguiIniPath_;
 
-    // System options picked in the UI, per system id (kept for the session).
-    std::map<std::string, std::map<std::string, int>> optionChoices_;
-
     bool running_ = true;
     bool paused_ = false;
     int stateSlot_ = 1;
+    std::uint64_t tick_ = 0; // changes whenever the emulated machine changed
+
+    // rewind
+    emu::RewindBuffer rewind_;
+    bool rewindEnabled_ = true;
+    int rewindMegabytes_ = 64;
+    bool rewinding_ = false;
+    bool rewindPrimed_ = false; // the newest buffered state is the one before the shown frame
+    std::vector<std::uint8_t> rewindScratch_;
+
+    // fast-forward
+    bool fastForwardToggled_ = false;
+    bool fastForwarding_ = false;
+    int fastForwardSpeed_ = 2; // index into kFastForwardSpeeds
 
     // frame pacing
     bool vsync_ = false;
@@ -111,8 +148,12 @@ private:
     bool keepAspect_ = true;
     bool showStats_ = false;
     bool showControls_ = false;
+    bool showLibrary_ = false;
     bool showAbout_ = false;
     bool showImGuiDemo_ = false;
+
+    // library window
+    char libraryFilter_[128] = {};
 
     struct Notification {
         std::string text;
@@ -123,7 +164,7 @@ private:
     std::vector<std::string> dialogFilterStorage_;
     std::vector<SDL_DialogFileFilter> dialogFilters_;
     std::mutex dialogMutex_;
-    std::optional<std::string> dialogResult_;
+    std::vector<std::pair<DialogKind, std::string>> dialogResults_;
 };
 
 } // namespace frontend

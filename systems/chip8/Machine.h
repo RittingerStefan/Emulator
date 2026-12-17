@@ -6,6 +6,8 @@
 // References: Cowgod's CHIP-8 technical reference, Laurence Scotford's COSMAC VIP articles,
 // Tobias V. Langhoff's "Guide to making a CHIP-8 emulator", Timendus' CHIP-8 test suite.
 
+#include "emu/Debug.h"
+
 #include <array>
 #include <cstdint>
 #include <span>
@@ -59,6 +61,10 @@ public:
     void setKeys(std::uint16_t keys) { keys_ = keys; }
 
     bool soundActive() const { return soundTimer > 0; }
+    bool waitingForKey() const { return waitingForKey_; } // FX0A in progress: step() only polls the keys
+
+    // Set by the system to report memory accesses for watchpoints (not part of the state).
+    DebugControl* debug = nullptr;
     bool pixel(int x, int y) const { return display[static_cast<std::size_t>(y * kWidth + x)] != 0; }
 
     // --- state (public so the system wrapper, tests and a future debugger can inspect it) ---
@@ -100,8 +106,20 @@ public:
     }
 
 private:
-    std::uint8_t read(std::uint32_t address) const { return memory[address & (kMemorySize - 1)]; }
-    void write(std::uint32_t address, std::uint8_t value) { memory[address & (kMemorySize - 1)] = value; }
+    std::uint8_t read(std::uint32_t address) const
+    {
+        address &= kMemorySize - 1;
+        if (debug && debug->watchingMemory())
+            debug->memoryAccess(address, false);
+        return memory[address];
+    }
+    void write(std::uint32_t address, std::uint8_t value)
+    {
+        address &= kMemorySize - 1;
+        if (debug && debug->watchingMemory())
+            debug->memoryAccess(address, true);
+        memory[address] = value;
+    }
     bool keyDown(std::uint8_t key) const { return (keys_ >> (key & 0xF)) & 1u; }
     std::uint8_t random();
 

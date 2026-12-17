@@ -127,10 +127,31 @@ beeper, 16-key keypad input, save states). Fix interface flaws now while they ar
 - [ ] Later: PAL timing, more mappers, sprite-hit / sprite-overflow test ROMs, wider game
       testing in the frontend
 
-### Phase 3 — Frontend features (2–3 weeks, parallel with Phase 2)
-Rewind (ring buffer of states), fast-forward, frame advance, screenshots, key/gamepad
-remapping UI, ROM library browser, debugger panels (disassembly, registers, memory viewer,
-breakpoints, tile/palette viewers).
+### Phase 3 — Frontend features  ✅ done
+- [x] Rewind: `emu::RewindBuffer` (core) stores one save state per frame, the newest whole and
+      older ones XOR-delta + zero-run encoded against the next newer one, dropping the oldest
+      to stay within a byte budget (~200 bytes per NES frame); hold-to-rewind, frame back
+- [x] Fast-forward (hold / toggle; 2x–8x or unlimited, time-budgeted), pause, frame advance
+- [x] Screenshots as PNG: self-contained encoder in core (`emu::encodePng`: LZ77 + fixed
+      Huffman deflate, CRC32 / Adler-32), also `--png` in emu-headless
+- [x] Settings file (`settings.ini`): window / view options, per-system options, recent ROMs
+- [x] Remapping UI for controller bindings (keyboard, gamepad buttons and axes, stored per
+      system) and for all hotkeys, with capture, conflict warnings and reset to defaults
+- [x] ROM library: background recursive scan of chosen folders, filter, sortable table
+- [x] Debugger interface in core (`emu::IDebugger`, optional per system via
+      `ISystem::debugger()`), and `emu::DebugControl`, shared by all systems: execution
+      breakpoints, read / write watchpoints on ranges, run-to (step over), stopping mid-frame
+      and resuming exactly where it stopped
+- [x] NES debugger: CPU + PPU registers, 9 memory regions, 6502 disassembly, pattern table /
+      nametable / sprite / palette viewers (also `--dump-views` in emu-headless); CHIP-8
+      debugger: registers, stack, memory, display
+- [x] Debugger UI: disassembly with breakpoint gutter, step into / over, run to here, set PC,
+      editable registers and flags, breakpoint list, hex memory editor, viewers with tooltips
+- [x] Tests: rewind buffer round trips, PNG (decoded by an independent inflater), and for every
+      system with a debugger: inspection has no side effects, breakpoints stop before the
+      instruction, and runs interrupted by breakpoints / watchpoints stay bit-identical
+- [ ] Later: step out, conditional breakpoints, breakpoints saved per game, symbol files
+      (cc65 `.dbg` / `.lbl`), trace logger, rewind thumbnails, shaders, per-game settings
 
 ### Phase 4 — Z80 + Sega Master System / Game Gear (4–6 weeks)
 Z80 core (zexdoc/zexall, SingleStepTests), VDP (TMS9918-derived), SN76489 PSG (reusable

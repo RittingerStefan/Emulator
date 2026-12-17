@@ -52,6 +52,7 @@ LoadResult NesSystem::loadRom(std::span<const std::uint8_t> rom, const LoadOptio
     mapper_ = std::move(mapper);
     mapper_->cpuCycleCounter = &cpu_.cycles;
     ppu_.connect(mapper_.get());
+    debugger_.cartridgeChanged();
     reset(true);
     return LoadResult::success();
 }
@@ -74,6 +75,7 @@ void NesSystem::reset(bool hard)
     ppu_.reset(hard);
     apu_.reset(hard);
     audio_.clear();
+    debug_.resetExecution();
     if (hard)
         cpu_.powerOn();
     else
@@ -98,8 +100,14 @@ void NesSystem::runFrame()
     if (!mapper_)
         return;
     ppu_.clearFrameReady();
-    while (!ppu_.frameReady())
+    while (!ppu_.frameReady()) {
+        // Breakpoints apply to instructions, not to interrupt entry sequences.
+        if (debug_.active() && !cpu_.interruptPending() && debug_.shouldStop(cpu_.pc)) {
+            renderFrame(); // the partly drawn picture
+            return;
+        }
         cpu_.step();
+    }
     renderFrame();
 }
 
@@ -148,6 +156,8 @@ std::uint8_t NesSystem::cpuRead(std::uint16_t address)
     if (apu_.dmcRequest())
         runDmcDma();
 
+    if (debug_.watchingMemory())
+        debug_.memoryAccess(address, false);
     tickPpu(kPpuDotsBeforeRead);
     const std::uint8_t value = readMemory(address);
     tickPpu(3 - kPpuDotsBeforeRead);
@@ -157,6 +167,8 @@ std::uint8_t NesSystem::cpuRead(std::uint16_t address)
 
 void NesSystem::cpuWrite(std::uint16_t address, std::uint8_t value)
 {
+    if (debug_.watchingMemory())
+        debug_.memoryAccess(address, true);
     tickPpu(kPpuDotsBeforeWrite);
     writeMemory(address, value);
     tickPpu(3 - kPpuDotsBeforeWrite);
@@ -334,6 +346,7 @@ void NesSystem::loadState(StateReader& in)
     in.io(highPassIn_);
     in.io(highPassOut_);
     audio_.clear();
+    debug_.resetExecution();
     renderFrame();
 }
 

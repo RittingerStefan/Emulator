@@ -67,6 +67,12 @@ public:
 
     int number() const { return number_; }
 
+    // Debugger access to the cartridge's memories.
+    std::span<const std::uint8_t> prgRom() const { return prg_; }
+    std::span<std::uint8_t> chrMemory() { return chr_; }
+    bool chrIsRam() const { return chrWritable_; }
+    std::span<std::uint8_t> prgRam() { return prgRam_; }
+
     // Creates the mapper for `cart`, or returns nullptr with `error` set if it is unsupported.
     static std::unique_ptr<Mapper> create(const Cartridge& cart, std::string& error);
 

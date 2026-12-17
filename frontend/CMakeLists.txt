@@ -2,7 +2,11 @@ add_executable(emulator
     main.cpp
     App.cpp App.h
     AudioOutput.cpp AudioOutput.h
-    InputMapper.cpp InputMapper.h)
+    DebuggerUi.cpp DebuggerUi.h
+    Hotkeys.cpp Hotkeys.h
+    InputMapper.cpp InputMapper.h
+    RomLibrary.cpp RomLibrary.h
+    Settings.cpp Settings.h)
 
 target_link_libraries(emulator PRIVATE emu_core emu_systems SDL3::SDL3 imgui)
 emu_set_warnings(emulator)

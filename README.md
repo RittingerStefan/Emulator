@@ -4,9 +4,12 @@ A multi-platform retro emulator built around a single `emu::ISystem` interface, 
 platforms can be added without touching the frontend. See [PLAN.md](PLAN.md) for the
 architecture and roadmap.
 
-**Status:** Phase 2 done. Systems: **NES** (passes blargg's CPU, PPU, APU and MMC3 test ROMs;
+**Status:** Phase 3 done. Systems: **NES** (passes blargg's CPU, PPU, APU and MMC3 test ROMs;
 its 6502 core passes Tom Harte's SingleStepTests), **CHIP-8** (passes Timendus' test suite)
-and a development *test card*. Next: frontend features (Phase 3).
+and a development *test card*. The frontend has rewind, fast-forward, frame advance,
+screenshots, remappable controls and hotkeys, a ROM library and a debugger (disassembly,
+breakpoints, watchpoints, registers, memory editor, tile / nametable / sprite / palette
+viewers). Next: Z80 + Sega Master System (Phase 4).
 
 ## Building
 
@@ -41,24 +44,78 @@ emulator path/to/game.rom        # system detected from header / extension
 emulator --system testcard       # systems that can boot without a ROM
 ```
 
-| Key        | Action                          |
+Controller (defaults; the buttons each system has are listed in *Settings > Controls and
+hotkeys*):
+
+| Key        | Button                          |
 |------------|---------------------------------|
 | Arrows     | D-pad                           |
 | X / Z      | A / B                           |
 | S / A      | X / Y                           |
 | Q / W      | L / R                           |
 | Enter / RShift | Start / Select              |
-| Esc        | Pause                           |
-| F3 / Shift+F3 | Reset / power cycle          |
-| F5 / F7    | Save / load state               |
-| F6 / Shift+F6 | Next / previous state slot   |
-| F11        | Fullscreen                      |
 
-Gamepads are supported and hot-pluggable (port 1 = keyboard + first pad). *Help > Controls*
-shows the bindings for the running system.
+Hotkeys (defaults):
 
-Save files, save states and settings are stored in the user data folder
+| Key              | Action                                         |
+|------------------|------------------------------------------------|
+| Ctrl+O / Ctrl+L  | Open ROM / ROM library                         |
+| Esc              | Pause / resume                                 |
+| `\` / Shift+`\` | Frame advance / frame back (while paused)      |
+| Backspace (hold) | Rewind                                         |
+| Tab (hold) / Shift+Tab | Fast-forward / toggle fast-forward       |
+| F3 / Shift+F3    | Reset / power cycle                            |
+| F5 / F7          | Save / load state                              |
+| F6 / Shift+F6    | Next / previous state slot                     |
+| F12              | Screenshot                                     |
+| F11              | Fullscreen                                     |
+| Ctrl+D           | Debugger                                       |
+
+Everything can be rebound in *Settings > Controls and hotkeys*: click a binding and press a
+key or gamepad button (or move a stick), Esc cancels, right-click clears. Controller bindings
+are stored per system. Gamepads are hot-pluggable (port 1 = keyboard + first pad).
+
+- **Rewind** keeps a delta-compressed history of save states (one per frame, the newest
+  whole, older ones as the XOR difference to the next). A simple NES game costs about 200
+  bytes per frame, so the default 32 MB hold roughly 45 minutes; busier games need more.
+  *Emulation > Rewind* sets the memory budget.
+- **Fast-forward** runs at 2x, 3x, 4x, 8x or as fast as possible (*Emulation >
+  Fast-forward*), without sound.
+- **Frame advance / frame back** step one frame forwards or backwards (from the rewind
+  history) while paused.
+- **Screenshots** (F12) are saved as PNG in `screenshots/` in the user data folder
+  (*File > Open screenshots folder*).
+- **ROM library** (*File > ROM library*): add folders; they are scanned recursively for files
+  any system recognises. Filter, sort, double-click to play. *File > Open recent* lists the
+  last ten games.
+
+Settings (bindings, hotkeys, window and view options, library folders, recent files, system
+options such as the CHIP-8 compatibility profile) are saved in `settings.ini`. It, the save
+files, save states and screenshots are stored in the user data folder
 (`%APPDATA%\Licenta\Emulator` on Windows), shown in *Help > About*.
+
+### Debugger
+
+*Debug > Debugger* (Ctrl+D), *Debug > Memory* and *Debug > Viewers*, for every system that
+implements `emu::IDebugger` (NES and CHIP-8):
+
+- **Disassembly** around the program counter. Click the gutter (or F9) to toggle a
+  breakpoint; right-click for *Run to here* / *Set PC*. Continue (F5), Step into (F11), Step
+  over (F10, runs a subroutine call to its return), Run one frame.
+- **Breakpoints**: execution breakpoints and read / write watchpoints on an address or a
+  range (e.g. `0200-02FF`). Execution stops *before* the instruction; on a watchpoint, after
+  the instruction that made the access, and the message names it.
+- **Registers**, editable; flags as toggle buttons. The NES also shows the PPU registers,
+  the scanline and the dot.
+- **Memory**: hex editor for every memory of the system (NES: CPU bus, internal RAM, PPU bus,
+  nametables, OAM, palette, PRG / CHR ROM, cartridge RAM). Click a byte and type hex digits;
+  bytes that just changed are highlighted.
+- **Viewers** (NES): pattern tables (in any palette), the four nametables with the visible
+  screen outlined, sprites (OAM) and the palette; hovering shows the tile, address and
+  colour.
+
+Inspecting never changes the machine's state, and a session interrupted by breakpoints
+produces the same frames and sound as one without them (both are tested).
 
 ## NES
 
@@ -82,7 +139,7 @@ CHIP-8 keypad      keyboard
 On a gamepad, the d-pad sends 2/4/6/8 and the right face button sends 5. *Emulation >
 Compatibility* switches between the original COSMAC VIP behaviour (default) and the
 *Modern* behaviour most newer programs expect; if a game misbehaves, try the other one.
-*Emulation > Speed* sets the instructions per frame. Choices last for the session.
+*Emulation > Speed* sets the instructions per frame. Both choices are remembered.
 
 ## Headless runner
 
@@ -90,10 +147,13 @@ Compatibility* switches between the original COSMAC VIP behaviour (default) and 
 emu-headless --list
 emu-headless --system testcard --frames 120 --hold A --ppm out.ppm
 emu-headless game.ch8 --option profile=1 --hold "Key 5" --frames 600
-emu-headless tests/roms/nes/conformance.nes --hold Right --frames 120 --ppm out.ppm
+emu-headless tests/roms/nes/conformance.nes --hold Right --frames 120 --png out.png
+emu-headless game.nes --frames 300 --dump-views views/   # pattern tables, nametables, ...
 ```
 
 Prints hashes of the final frame and of all audio produced, used for regression tests.
+`--ppm` / `--png` write the final frame; `--dump-views <prefix>` writes every debugger view
+as `<prefix><view>.png`.
 
 ## Layout
 

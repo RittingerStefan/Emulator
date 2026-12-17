@@ -211,3 +211,126 @@ TEST_CASE("the entropy seed makes runs reproducible")
         CHECK(run(*a, 0, 120) == run(*b, 0, 120));
     });
 }
+
+// --- debugger ---------------------------------------------------------------------------
+// Systems without a debugger skip these.
+
+namespace {
+
+// Runs frames like run(), but continues after every breakpoint until each frame completes.
+// Returns the number of breaks.
+int runThroughBreaks(emu::ISystem& system, int firstFrame, int count, int maxBreaks)
+{
+    auto& control = system.debugger()->control();
+    std::vector<std::int16_t> audio(1 << 16);
+    int breaks = 0;
+    for (int f = firstFrame; f < firstFrame + count; ++f) {
+        system.setInput(0, scriptedInput(system, f));
+        for (;;) {
+            system.runFrame();
+            if (!control.takeBreak())
+                break;
+            REQUIRE(++breaks < maxBreaks);
+        }
+        while (system.readAudio(audio)) {
+        }
+    }
+    return breaks;
+}
+
+} // namespace
+
+TEST_CASE("debugger: inspecting the machine has no side effects")
+{
+    forEachBootableSystem([](const emu::SystemDescriptor& d) {
+        auto system = boot(d);
+        emu::IDebugger* dbg = system->debugger();
+        if (!dbg)
+            return;
+        run(*system, 0, 30);
+        const auto before = emu::saveSystemState(*system);
+
+        const auto& regions = dbg->memoryRegions();
+        REQUIRE_FALSE(regions.empty());
+        std::uint64_t sum = 0;
+        for (int r = 0; r < static_cast<int>(regions.size()); ++r)
+            for (std::uint32_t a = 0; a < regions[static_cast<std::size_t>(r)].size; ++a)
+                sum += dbg->peek(r, a);
+        for (std::uint32_t a = 0; a < 512; ++a)
+            CHECK(dbg->disassemble(dbg->programCounter() + a).length > 0);
+        CHECK_FALSE(dbg->registers().empty());
+        for (int v = 0; v < static_cast<int>(dbg->views().size()); ++v) {
+            emu::FrameBuffer image;
+            dbg->renderView(v, {}, image);
+            CHECK(image.width() == dbg->views()[static_cast<std::size_t>(v)].width);
+            for (int y = 0; y < image.height(); y += 7)
+                for (int x = 0; x < image.width(); x += 7)
+                    sum += dbg->describeView(v, {}, x, y).size();
+        }
+        (void)sum;
+        CHECK(emu::saveSystemState(*system) == before);
+    });
+}
+
+TEST_CASE("debugger: a breakpoint stops before the instruction and resumes past it")
+{
+    forEachBootableSystem([](const emu::SystemDescriptor& d) {
+        auto system = boot(d);
+        emu::IDebugger* dbg = system->debugger();
+        if (!dbg)
+            return;
+        run(*system, 0, 20);
+        const std::uint32_t pc = dbg->programCounter();
+        dbg->control().setBreakpoints({{pc, pc, emu::BreakExecute, true}});
+
+        system->runFrame();
+        auto event = dbg->control().takeBreak();
+        REQUIRE(event);
+        CHECK(event->reason == emu::BreakEvent::Reason::Breakpoint);
+        CHECK(event->pc == pc);
+        CHECK(dbg->programCounter() == pc);
+
+        // Resuming executes that instruction instead of stopping on it again right away (the
+        // program may loop back to it, so compare the whole machine rather than the PC).
+        const auto stopped = emu::saveSystemState(*system);
+        system->runFrame();
+        CHECK(emu::saveSystemState(*system) != stopped);
+
+        // Stepping also moves on, and steps exactly one instruction.
+        dbg->control().setBreakpoints({});
+        const auto beforeStep = emu::saveSystemState(*system);
+        dbg->stepInstruction();
+        CHECK(emu::saveSystemState(*system) != beforeStep);
+    });
+}
+
+TEST_CASE("debugger: stopping at breakpoints does not change what the machine does")
+{
+    forEachBootableSystem([](const emu::SystemDescriptor& d) {
+        auto reference = boot(d);
+        auto debugged = boot(d);
+        emu::IDebugger* dbg = debugged->debugger();
+        if (!dbg)
+            return;
+        const Trace warmup = run(*reference, 0, 20);
+        CHECK(run(*debugged, 0, 20) == warmup);
+
+        // A breakpoint on an instruction the program is executing right now (likely a loop).
+        const std::uint32_t pc = dbg->programCounter();
+        dbg->control().setBreakpoints({{pc, pc, emu::BreakExecute, true}});
+        run(*reference, 20, 10);
+        const int breaks = runThroughBreaks(*debugged, 20, 10, 200000);
+        CHECK(breaks > 0);
+        CHECK(emu::saveSystemState(*debugged) == emu::saveSystemState(*reference));
+
+        // Write watchpoints on the whole address space.
+        const std::uint32_t top = dbg->memoryRegions()[0].size - 1;
+        dbg->control().setBreakpoints({{0, top, emu::BreakWrite, true}});
+        run(*reference, 30, 3);
+        runThroughBreaks(*debugged, 30, 3, 200000);
+        CHECK(emu::saveSystemState(*debugged) == emu::saveSystemState(*reference));
+
+        dbg->control().setBreakpoints({});
+        CHECK(run(*debugged, 33, 20) == run(*reference, 33, 20));
+    });
+}

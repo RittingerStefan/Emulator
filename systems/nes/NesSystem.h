@@ -9,6 +9,7 @@
 #include "Apu.h"
 #include "Cartridge.h"
 #include "Mapper.h"
+#include "NesDebugger.h"
 #include "Ppu.h"
 
 #include "emu/ISystem.h"
@@ -50,6 +51,7 @@ public:
     void saveState(StateWriter& out) const override;
     void loadState(StateReader& in) override;
     std::span<std::uint8_t> batteryRam() override;
+    IDebugger* debugger() override { return &debugger_; }
 
     // Direct access for tests and (later) the debugger.
     const Cartridge& cartridge() const { return cart_; }
@@ -60,6 +62,7 @@ public:
 
 private:
     friend struct CpuBus;
+    friend class NesDebugger;
 
     std::uint8_t cpuRead(std::uint16_t address);
     void cpuWrite(std::uint16_t address, std::uint8_t value);
@@ -107,6 +110,9 @@ private:
     AudioBuffer audio_;
 
     FrameBuffer frame_;
+
+    DebugControl debug_;
+    NesDebugger debugger_{*this};
 };
 
 } // namespace emu::systems::nes

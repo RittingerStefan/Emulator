@@ -1,6 +1,7 @@
 #pragma once
 
 #include "emu/Audio.h"
+#include "emu/Debug.h"
 #include "emu/Input.h"
 #include "emu/State.h"
 #include "emu/Video.h"
@@ -97,6 +98,11 @@ public:
     // emulation behaviour belong in the save state, so loading a state may change them.
     virtual int getOption(std::string_view /*id*/) const { return -1; }
     virtual void setOption(std::string_view /*id*/, int /*choice*/) {}
+
+    // Debugging support (see emu/Debug.h), or nullptr. Owned by the system. With breakpoints
+    // set, runFrame() may return before the frame is complete; debugger()->control()
+    // .takeBreak() then says why, and the next runFrame() continues where it stopped.
+    virtual IDebugger* debugger() { return nullptr; }
 };
 
 } // namespace emu

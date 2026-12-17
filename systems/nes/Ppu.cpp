@@ -55,6 +55,30 @@ std::uint8_t& Ppu::paletteEntry(std::uint16_t address)
     return palette_[index];
 }
 
+std::uint8_t Ppu::peekMemory(std::uint16_t address) const
+{
+    address &= 0x3FFF;
+    if (address < 0x2000)
+        return mapper_->chrRead(address);
+    if (address < 0x3F00)
+        return vram_[mapper_->nametableIndex(address)];
+    std::uint16_t index = address & 0x1F;
+    if ((index & 0x13) == 0x10)
+        index &= 0x0F;
+    return palette_[index];
+}
+
+void Ppu::pokeMemory(std::uint16_t address, std::uint8_t value)
+{
+    address &= 0x3FFF;
+    if (address < 0x2000)
+        mapper_->chrWrite(address, value);
+    else if (address < 0x3F00)
+        vram_[mapper_->nametableIndex(address)] = value;
+    else
+        paletteEntry(address) = value & 0x3F;
+}
+
 std::uint8_t Ppu::memoryRead(std::uint16_t address)
 {
     address &= 0x3FFF;

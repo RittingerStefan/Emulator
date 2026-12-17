@@ -43,9 +43,106 @@ InputMapper::~InputMapper()
 void InputMapper::setLayout(const emu::InputLayout& layout)
 {
     layout_ = layout;
+    capture_.reset();
+    resetToDefaults();
+}
+
+void InputMapper::resetToDefaults()
+{
     bindings_.clear();
-    for (const auto& button : layout.buttons)
+    for (const auto& button : layout_.buttons)
         bindings_.push_back(defaultBinding(button));
+}
+
+void InputMapper::setBinding(std::size_t button, const Binding& binding)
+{
+    if (button < bindings_.size())
+        bindings_[button] = binding;
+}
+
+void InputMapper::load(const Settings& settings, const std::string& systemId)
+{
+    for (std::size_t i = 0; i < bindings_.size(); ++i) {
+        const std::string prefix = "input." + systemId + "." + layout_.buttons[i].name + ".";
+        Binding& b = bindings_[i];
+        // A stored empty value means "explicitly unbound"; a missing key keeps the default.
+        const std::string none = "\x01";
+        if (const auto key = settings.getString(prefix + "key", none); key != none)
+            b.key = key.empty() ? SDL_SCANCODE_UNKNOWN : SDL_GetScancodeFromName(key.c_str());
+        if (const auto pad = settings.getString(prefix + "pad", none); pad != none)
+            b.padButton = pad.empty() ? SDL_GAMEPAD_BUTTON_INVALID : SDL_GetGamepadButtonFromString(pad.c_str());
+        if (const auto axis = settings.getString(prefix + "axis", none); axis != none) {
+            b.padAxis = SDL_GAMEPAD_AXIS_INVALID;
+            b.axisDirection = 0;
+            if (axis.size() > 1 && (axis[0] == '+' || axis[0] == '-')) {
+                b.padAxis = SDL_GetGamepadAxisFromString(axis.c_str() + 1);
+                b.axisDirection = axis[0] == '+' ? 1 : -1;
+            }
+        }
+    }
+}
+
+void InputMapper::save(Settings& settings, const std::string& systemId) const
+{
+    for (std::size_t i = 0; i < bindings_.size(); ++i) {
+        const std::string prefix = "input." + systemId + "." + layout_.buttons[i].name + ".";
+        const Binding& b = bindings_[i];
+        settings.setString(prefix + "key", b.key == SDL_SCANCODE_UNKNOWN ? "" : SDL_GetScancodeName(b.key));
+        const char* pad = b.padButton == SDL_GAMEPAD_BUTTON_INVALID ? nullptr : SDL_GetGamepadStringForButton(b.padButton);
+        settings.setString(prefix + "pad", pad ? pad : "");
+        const char* axis = b.padAxis == SDL_GAMEPAD_AXIS_INVALID ? nullptr : SDL_GetGamepadStringForAxis(b.padAxis);
+        settings.setString(prefix + "axis", axis ? std::string(b.axisDirection < 0 ? "-" : "+") + axis : std::string());
+    }
+}
+
+void InputMapper::beginCapture(std::size_t button, CaptureDevice device)
+{
+    if (button < bindings_.size())
+        capture_ = Capture{button, device};
+}
+
+bool InputMapper::handleCapture(const SDL_Event& event, bool& changed)
+{
+    changed = false;
+    if (!capture_)
+        return false;
+    Binding& b = bindings_[capture_->button];
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+        if (event.key.repeat)
+            return true;
+        if (event.key.scancode == SDL_SCANCODE_ESCAPE) {
+            capture_.reset();
+        } else if (capture_->device == CaptureDevice::Keyboard) {
+            b.key = event.key.scancode;
+            changed = true;
+            capture_.reset();
+        }
+        return true;
+    case SDL_EVENT_KEY_UP:
+    case SDL_EVENT_TEXT_INPUT:
+        return true;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        if (capture_->device == CaptureDevice::Gamepad) {
+            b.padButton = static_cast<SDL_GamepadButton>(event.gbutton.button);
+            b.padAxis = SDL_GAMEPAD_AXIS_INVALID;
+            b.axisDirection = 0;
+            changed = true;
+            capture_.reset();
+        }
+        return true;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (capture_->device == CaptureDevice::Gamepad && (event.gaxis.value > 20000 || event.gaxis.value < -20000)) {
+            b.padAxis = static_cast<SDL_GamepadAxis>(event.gaxis.axis);
+            b.axisDirection = event.gaxis.value > 0 ? 1 : -1;
+            b.padButton = SDL_GAMEPAD_BUTTON_INVALID;
+            changed = true;
+            capture_.reset();
+        }
+        return true;
+    default:
+        return false;
+    }
 }
 
 void InputMapper::handleEvent(const SDL_Event& event)
@@ -84,6 +181,24 @@ emu::InputState InputMapper::poll(int port, bool keyboardEnabled) const
         state.set(i, down);
     }
     return state;
+}
+
+std::string InputMapper::describeKey(const Binding& binding)
+{
+    return binding.key == SDL_SCANCODE_UNKNOWN ? std::string("-") : std::string(SDL_GetScancodeName(binding.key));
+}
+
+std::string InputMapper::describePad(const Binding& binding)
+{
+    std::string text;
+    if (binding.padButton != SDL_GAMEPAD_BUTTON_INVALID)
+        text = SDL_GetGamepadStringForButton(binding.padButton);
+    if (binding.padAxis != SDL_GAMEPAD_AXIS_INVALID) {
+        if (!text.empty())
+            text += " / ";
+        text += std::string(SDL_GetGamepadStringForAxis(binding.padAxis)) + (binding.axisDirection < 0 ? "-" : "+");
+    }
+    return text.empty() ? "-" : text;
 }
 
 std::string InputMapper::describe(const Binding& binding)

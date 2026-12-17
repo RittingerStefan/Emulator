@@ -72,7 +72,8 @@ Chip8System::Chip8System()
     info_.options.push_back(speed);
 
     speed_ = kDefaultSpeed;
-    info_.stateVersion = 1;
+    info_.stateVersion = 2; // 2: instructions executed in the current frame
+    machine_.debug = &debug_;
     frame_.resize(Machine::kWidth, Machine::kHeight);
 }
 
@@ -96,7 +97,9 @@ void Chip8System::reset(bool)
     machine_.reset(rom_, seed_++);
     machine_.quirks = quirksFor(profile_);
     tonePhase_ = 0;
+    executed_ = 0;
     audio_.clear();
+    debug_.resetExecution();
     render();
 }
 
@@ -114,9 +117,17 @@ int Chip8System::instructionsPerFrame() const
 void Chip8System::runFrame()
 {
     const int budget = instructionsPerFrame();
-    for (int n = 0; n < budget; ++n)
+    while (executed_ < budget) {
+        // While FX0A waits for a key, steps only poll the keypad: no instruction to stop at.
+        if (debug_.active() && !machine_.waitingForKey() && debug_.shouldStop(machine_.pc)) {
+            render();
+            return;
+        }
+        ++executed_;
         if (machine_.step() == Machine::StepResult::EndFrame)
             break;
+    }
+    executed_ = 0;
 
     const bool soundOn = machine_.soundActive();
     machine_.tickTimers();
@@ -150,8 +161,10 @@ void Chip8System::render()
 void Chip8System::loadState(StateReader& in)
 {
     serialize(*this, in);
-    if (profile_ < 0 || profile_ >= ProfileCount || speed_ < 0 || speed_ >= static_cast<int>(kSpeeds.size()))
+    if (profile_ < 0 || profile_ >= ProfileCount || speed_ < 0 || speed_ >= static_cast<int>(kSpeeds.size()) ||
+        executed_ < 0)
         throw StateError("chip8: option value out of range");
+    debug_.resetExecution();
     render();
 }
 

@@ -41,6 +41,7 @@ Disassembly disassemble(std::uint16_t pc, std::span<const std::uint8_t> bytes)
     result.text += mnemonic(info.op);
     result.text += operand;
     result.length = instructionLength(info.mode);
+    result.isCall = info.op == Op::JSR;
     return result;
 }
 

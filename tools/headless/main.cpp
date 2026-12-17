@@ -8,11 +8,14 @@
 //     --option <id>=<n>    set a system option to choice n (repeatable)
 //     --seed <n>           entropy seed (default 0, for reproducible runs)
 //     --ppm <file>         write the final frame as a PPM image
+//     --png <file>         write the final frame as a PNG image
+//     --dump-views <prefix> write each debugger view (tiles, maps, ...) as <prefix><view>.png
 //     --list               list the available systems and their options
 
 #include "emu/SystemRegistry.h"
 #include "emu/Util.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -24,7 +27,8 @@ int usage()
 {
     std::fprintf(stderr,
                  "usage: emu-headless [--system id] [--frames n] [--hold button]... [--option id=n]...\n"
-                 "                    [--seed n] [--ppm file] [rom]\n"
+                 "                    [--seed n] [--ppm file] [--png file]\n"
+                 "                    [--dump-views prefix] [rom]\n"
                  "       emu-headless --list\n");
     return 2;
 }
@@ -36,7 +40,7 @@ int main(int argc, char** argv)
     emu::SystemRegistry registry;
     emu::registerAllSystems(registry);
 
-    std::string systemId, romPath, ppmPath;
+    std::string systemId, romPath, ppmPath, pngPath, viewPrefix;
     std::vector<std::string> held;
     std::vector<std::pair<std::string, int>> optionValues;
     std::uint64_t seed = 0;
@@ -74,6 +78,10 @@ int main(int argc, char** argv)
             seed = std::strtoull(argv[++i], nullptr, 10);
         } else if (arg == "--ppm" && hasValue) {
             ppmPath = argv[++i];
+        } else if (arg == "--png" && hasValue) {
+            pngPath = argv[++i];
+        } else if (arg == "--dump-views" && hasValue) {
+            viewPrefix = argv[++i];
         } else if (!arg.empty() && arg[0] != '-' && romPath.empty()) {
             romPath = arg;
         } else {
@@ -161,6 +169,30 @@ int main(int argc, char** argv)
     if (!ppmPath.empty() && !emu::writePpm(emu::pathFromUtf8(ppmPath), frame)) {
         std::fprintf(stderr, "error: cannot write '%s'\n", ppmPath.c_str());
         return 1;
+    }
+    if (!pngPath.empty() && !emu::writePng(emu::pathFromUtf8(pngPath), frame)) {
+        std::fprintf(stderr, "error: cannot write '%s'\n", pngPath.c_str());
+        return 1;
+    }
+    if (!viewPrefix.empty()) {
+        emu::IDebugger* dbg = system->debugger();
+        if (!dbg) {
+            std::fprintf(stderr, "error: system '%s' has no debugger views\n", descriptor->id.c_str());
+            return 1;
+        }
+        for (int v = 0; v < static_cast<int>(dbg->views().size()); ++v) {
+            std::string name = dbg->views()[static_cast<std::size_t>(v)].name;
+            for (char& c : name)
+                c = c == ' ' ? '_' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            emu::FrameBuffer image;
+            dbg->renderView(v, {}, image);
+            const std::string file = viewPrefix + name + ".png";
+            if (!emu::writePng(emu::pathFromUtf8(file), image.view())) {
+                std::fprintf(stderr, "error: cannot write '%s'\n", file.c_str());
+                return 1;
+            }
+            std::printf("view:    %s\n", file.c_str());
+        }
     }
     return 0;
 }

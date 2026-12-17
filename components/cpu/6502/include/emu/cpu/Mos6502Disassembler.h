@@ -11,6 +11,7 @@ namespace emu::cpu::m6502 {
 struct Disassembly {
     std::string text; // e.g. "LDA $1234,X"; undocumented opcodes are prefixed with '*'
     int length = 1;   // instruction length in bytes
+    bool isCall = false; // JSR
 };
 
 // `bytes` holds the opcode followed by up to two operand bytes; missing operand bytes are
