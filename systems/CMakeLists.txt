@@ -4,7 +4,7 @@
 emu_add_system(testcard)
 emu_add_system(chip8)
 emu_add_system(nes)
-# emu_add_system(sms)        # Phase 4
+emu_add_system(sms)          # Master System + Game Gear
 # emu_add_system(atari2600)  # Phase 5
 
 emu_generate_system_list()

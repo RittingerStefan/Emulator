@@ -153,9 +153,39 @@ beeper, 16-key keypad input, save states). Fix interface flaws now while they ar
 - [ ] Later: step out, conditional breakpoints, breakpoints saved per game, symbol files
       (cc65 `.dbg` / `.lbl`), trace logger, rewind thumbnails, shaders, per-game settings
 
-### Phase 4 — Z80 + Sega Master System / Game Gear (4–6 weeks)
-Z80 core (zexdoc/zexall, SingleStepTests), VDP (TMS9918-derived), SN76489 PSG (reusable
-component). Game Gear as a cheap variant.
+### Phase 4 — Z80 + Sega Master System / Game Gear / SG-1000  ✅ done
+- [x] Z80 core (`components/cpu/z80`): header-only template over a `Bus`, T-state accurate
+      memory / I/O / opcode-fetch timing, all documented and undocumented opcodes (DD/FD/CB/ED,
+      DDCB/FDCB), undocumented flags X/Y including MEMPTR (WZ) and Q (SCF/CCF), block-instruction
+      repeat flags, IM 0/1/2, NMI, HALT, EI delay, LD A,I/R parity quirk, R register,
+      disassembler. Passes ZEXDOC, ZEXALL and all 1,604 files of the Z80 SingleStepTests
+      (registers, T-states, memory and per-T-state bus accesses)
+- [x] SN76489 PSG (`components/sound/sn76489`): 3 tones + noise (16-bit LFSR), box-filter
+      resampling to 48 kHz, DC-blocking filter, Game Gear stereo; unit tests
+- [x] VDP: mode 4 (192 / 224 / 240 lines, scroll locks, left column blank, 8x16 and zoomed
+      sprites, 8-per-line limit, overflow / collision), TMS9918 modes (Graphic I/II, Text,
+      Multicolor) with their sprites, line counter interrupts, V / H counters, CRAM latch,
+      read buffer; Game Gear 12-bit palette and 160x144 window
+- [x] System: Sega and Codemasters mappers, cartridge RAM (`.sav`), port decoding (A7/A6/A0),
+      I/O control (TH lines, H counter latch, region detection), Pause NMI, Reset button,
+      Game Gear ports and Start, SDSC debug console capture; registered as `sms` and `gg`
+      (header-based detection), save states, region option
+- [x] SG-1000 as a third model (`sg`, `.sg`): the VDP as a TMS9918A (8 registers, command
+      port semantics, no mode 4 / line interrupts / CRAM, its own palette), 1 KB of RAM,
+      mapper-less 48 KB cartridges with 8 KB of RAM at $8000 in small ones, Pause on the NMI
+- [x] Debugger: Z80 + VDP + mapper registers, memory regions per model, Z80 disassembly, tile /
+      name table / sprite / palette viewers, in mode 4 and in the TMS9918 modes
+- [x] Hand-assembled conformance ROMs (`tests/roms/sms`, the same program with a Game Gear
+      header in `tests/roms/gg`, and a TMS9918 one in `tests/roms/sg`); their listings are
+      checked against the Z80 disassembler
+- [x] Tests: SMS / SG-specific (interrupt per frame, input, Pause NMI, mappers, memory maps,
+      TMS9918 palette, copier header) and the Master System port of ZEXALL, which reports
+      through the SDSC console
+- [ ] Later: PAL timing, BIOS boot, Korean / 4 PAK / other mappers, SMS1 VDP quirks
+      (name table mask, sprite zoom), light phaser / paddle, FM sound unit (YM2413), Game Gear
+      link port, VDP test ROMs (FluBBa's SmsVdpTest) and wider game testing; SC-3000
+      (keyboard, PPI) and Taiwanese SG-1000 cartridges with extra RAM / mappers; TMS9918 quirks
+      (mode combinations, sprite fetch timing)
 
 ### Phase 5 — Atari 2600 (3–5 weeks)
 Reuses the 6502 core (6507 variant). TIA is small but cycle-critical — refine the scheduler.

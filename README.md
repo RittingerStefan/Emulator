@@ -4,12 +4,13 @@ A multi-platform retro emulator built around a single `emu::ISystem` interface, 
 platforms can be added without touching the frontend. See [PLAN.md](PLAN.md) for the
 architecture and roadmap.
 
-**Status:** Phase 3 done. Systems: **NES** (passes blargg's CPU, PPU, APU and MMC3 test ROMs;
-its 6502 core passes Tom Harte's SingleStepTests), **CHIP-8** (passes Timendus' test suite)
-and a development *test card*. The frontend has rewind, fast-forward, frame advance,
-screenshots, remappable controls and hotkeys, a ROM library and a debugger (disassembly,
-breakpoints, watchpoints, registers, memory editor, tile / nametable / sprite / palette
-viewers). Next: Z80 + Sega Master System (Phase 4).
+**Status:** Phase 4 done. Systems: **NES** (passes blargg's CPU, PPU, APU and MMC3 test ROMs;
+its 6502 core passes Tom Harte's SingleStepTests), **Sega Master System**, **Game Gear** and
+**SG-1000** (the Z80 core passes ZEXDOC, ZEXALL and the Z80 SingleStepTests), **CHIP-8**
+(passes Timendus' test suite) and a development *test card*. The frontend has rewind,
+fast-forward, frame advance, screenshots, remappable controls and hotkeys, a ROM library and a
+debugger (disassembly, breakpoints, watchpoints, registers, memory editor, tile / nametable /
+sprite / palette viewers). Next: Atari 2600 (Phase 5).
 
 ## Building
 
@@ -31,7 +32,13 @@ Binaries end up in `build/<preset>/bin/`.
 The first configure also downloads third-party test ROMs (pinned versions, never committed)
 into the build folder; turn this off with `-DEMU_FETCH_TEST_ROMS=OFF`. Tom Harte's 6502
 SingleStepTests are about 1.2 GB, so they are opt-in: `-DEMU_FETCH_6502_TESTS=ON`, or point
-`-DEMU_SST_65X02_DIR=<folder>` at an existing checkout of the 65x02 repository.
+`-DEMU_SST_65X02_DIR=<folder>` at an existing checkout of the 65x02 repository. The same goes
+for the Z80 SingleStepTests (about 1.4 GB): `-DEMU_FETCH_Z80_TESTS=ON` or
+`-DEMU_SST_Z80_DIR=<folder>`.
+
+The instruction exercisers (ZEXDOC / ZEXALL and the Master System port of ZEXALL) take
+minutes even in a release build, so they only run in release builds, or in a debug build with
+`EMU_RUN_SLOW_TESTS=1` (CP/M versions) or the `[zexall-sms]` tag.
 
 > Tip: the repository lives in OneDrive; consider excluding `build/` from syncing, it
 > contains thousands of files.
@@ -97,7 +104,7 @@ files, save states and screenshots are stored in the user data folder
 ### Debugger
 
 *Debug > Debugger* (Ctrl+D), *Debug > Memory* and *Debug > Viewers*, for every system that
-implements `emu::IDebugger` (NES and CHIP-8):
+implements `emu::IDebugger` (NES, Master System / Game Gear / SG-1000 and CHIP-8):
 
 - **Disassembly** around the program counter. Click the gutter (or F9) to toggle a
   breakpoint; right-click for *Run to here* / *Set PC*. Continue (F5), Step into (F11), Step
@@ -106,13 +113,18 @@ implements `emu::IDebugger` (NES and CHIP-8):
   range (e.g. `0200-02FF`). Execution stops *before* the instruction; on a watchpoint, after
   the instruction that made the access, and the message names it.
 - **Registers**, editable; flags as toggle buttons. The NES also shows the PPU registers,
-  the scanline and the dot.
+  the scanline and the dot; the Master System the Z80's shadow registers, I, R, IM and the
+  interrupt flip-flops, the VDP registers (editable), status, line counter and the mapper.
 - **Memory**: hex editor for every memory of the system (NES: CPU bus, internal RAM, PPU bus,
-  nametables, OAM, palette, PRG / CHR ROM, cartridge RAM). Click a byte and type hex digits;
-  bytes that just changed are highlighted.
-- **Viewers** (NES): pattern tables (in any palette), the four nametables with the visible
-  screen outlined, sprites (OAM) and the palette; hovering shows the tile, address and
-  colour.
+  nametables, OAM, palette, PRG / CHR ROM, cartridge RAM; Master System: CPU bus, RAM, VRAM,
+  CRAM, ROM, cartridge RAM). Click a byte and type hex digits; bytes that just changed are
+  highlighted.
+- **Viewers**: NES pattern tables (in any palette), the four nametables with the visible
+  screen outlined, sprites (OAM) and the palette; Master System tiles (512, in either
+  palette), the name table with the visible screen outlined, sprites and the palette; in the
+  TMS9918 modes (SG-1000) the background and sprite patterns, the background, the 32 sprites
+  and the fixed palette.
+  Hovering shows the tile, address and colour.
 
 Inspecting never changes the machine's state, and a session interrupted by breakpoints
 produces the same frames and sound as one without them (both are tested).
@@ -123,6 +135,24 @@ NTSC NES with two controllers (port 1 = keyboard + first gamepad, port 2 = secon
 using the standard bindings above (X / Z = A / B, Enter / RShift = Start / Select).
 Supported cartridge boards: NROM (mapper 0), MMC1 (1), UxROM (2), CNROM (3), MMC3 (4) and
 AxROM (7), in iNES or NES 2.0 files. Battery-backed cartridge RAM is saved as a `.sav` file.
+
+## Master System / Game Gear / SG-1000
+
+NTSC Sega Master System (`.sms`) and Game Gear (`.gg`), started without a BIOS. Two
+controllers on the Master System, buttons 1 / 2 on Z / X, Pause on Enter and the console's
+Reset button on Right Shift; the Game Gear has one controller and Start on Enter.
+*Emulation > Region* selects an export or a Japanese console (a few games change language or
+refuse to run on the wrong one). Supported: the Sega mapper with up to 32 KB of cartridge RAM
+(saved as a `.sav` file once a game writes to it), the Codemasters mapper (detected from its
+header), all VDP modes (mode 4 with 192 / 224 / 240 lines, and the TMS9918 modes used by SG-1000
+style games), line interrupts, sprite overflow / collision, the Game Gear's 12-bit palette and
+stereo sound. Text written to the SDSC debug console (port `$FD`) is captured for tests.
+
+The SG-1000 (`.sg`), the Master System's predecessor, runs on the same code with a TMS9918A
+video chip (Graphic I / II, Text and Multicolor modes, its own 15-colour palette), 1 KB of RAM
+and mapper-less cartridges of up to 48 KB; cartridges of up to 32 KB also get the 8 KB of RAM at
+`$8000` that a few games (The Castle, Othello) carry. Same controls as the Master System, with
+Pause (the console's HOLD button) on Enter; no Reset button and no region setting.
 
 ## CHIP-8
 
@@ -148,6 +178,8 @@ emu-headless --list
 emu-headless --system testcard --frames 120 --hold A --ppm out.ppm
 emu-headless game.ch8 --option profile=1 --hold "Key 5" --frames 600
 emu-headless tests/roms/nes/conformance.nes --hold Right --frames 120 --png out.png
+emu-headless tests/roms/sms/conformance.sms --hold Right --hold 1 --frames 120 --png out.png
+emu-headless tests/roms/sg/conformance.sg --frames 120 --dump-views views/
 emu-headless game.nes --frames 300 --dump-views views/   # pattern tables, nametables, ...
 ```
 

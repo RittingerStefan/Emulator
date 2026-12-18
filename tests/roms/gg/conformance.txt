@@ -1,0 +1,4 @@
+conformance.gg - the Master System conformance program (see ../sms/conformance.txt) with a
+Game Gear header, built by ../sms/make-conformance.ps1. On the Game Gear the palette bytes are
+read as 12-bit colours and only the centre 160x144 pixels are visible; that is all the generic
+tests need.

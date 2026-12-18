@@ -1,6 +1,8 @@
 option(EMU_FETCH_TEST_ROMS "Download third-party test ROM suites (not redistributed in this repository)" ON)
 option(EMU_FETCH_6502_TESTS "Download Tom Harte's 6502 SingleStepTests (~1.1 GB)" OFF)
 set(EMU_SST_65X02_DIR "" CACHE PATH "Checkout of github.com/SingleStepTests/65x02 (optional)")
+option(EMU_FETCH_Z80_TESTS "Download the Z80 SingleStepTests (~1.4 GB)" OFF)
+set(EMU_SST_Z80_DIR "" CACHE PATH "Checkout of github.com/SingleStepTests/z80 (optional)")
 
 add_executable(emu_tests
     core/StateTests.cpp
@@ -13,9 +15,14 @@ add_executable(emu_tests
     components/cpu6502/SingleStepTests.cpp
     components/cpu6502/FunctionalTests.cpp
     components/cpu6502/InterruptTests.cpp
+    components/cpuz80/SingleStepTests.cpp
+    components/cpuz80/ZexTests.cpp
+    components/cpuz80/Z80Tests.cpp
+    components/sn76489/Sn76489Tests.cpp
     systems/nes/TestRomTests.cpp
+    systems/sms/SmsTests.cpp
     support/JsonCursor.h)
-target_link_libraries(emu_tests PRIVATE emu_core emu_systems emu_system_chip8 emu_system_nes emu_cpu_6502 Catch2::Catch2WithMain)
+target_link_libraries(emu_tests PRIVATE emu_core emu_systems emu_system_chip8 emu_system_nes emu_system_sms emu_cpu_6502 emu_cpu_z80 emu_sound_sn76489 Catch2::Catch2WithMain)
 target_compile_definitions(emu_tests PRIVATE EMU_TEST_ROM_DIR="${CMAKE_CURRENT_SOURCE_DIR}/roms")
 emu_set_warnings(emu_tests)
 if(MSVC)
@@ -56,6 +63,31 @@ if(EMU_FETCH_TEST_ROMS)
             ${dir} ${file})
     endforeach()
     target_compile_definitions(emu_tests PRIVATE EMU_6502_TEST_ROM_DIR="${dir}")
+
+    # Z80 instruction exercisers ZEXDOC / ZEXALL (Frank Cringle, GPL-2.0), CP/M versions,
+    # pinned to a fixed commit.
+    set(dir ${CMAKE_BINARY_DIR}/testdata/z80)
+    foreach(file zexdoc.com zexall.com)
+        emu_download_test_file(
+            https://raw.githubusercontent.com/agn453/ZEXALL/8f71d418bae69a476a5a0e5c6e122c8801b8d9f4/${file}
+            ${dir} ${file})
+    endforeach()
+    target_compile_definitions(emu_tests PRIVATE EMU_Z80_TEST_DIR="${dir}")
+
+    # ZEXALL for the Master System (Maxim's zexall-sms, GPL-2.0), release v0.21, checked by hash.
+    # It also prints its results to the SDSC debug console, which the test reads.
+    set(dir ${CMAKE_BINARY_DIR}/testdata/sms)
+    emu_download_test_file(
+        https://github.com/maxim-zhao/zexall-sms/releases/download/v0.21/ZEXALL-SMS-0.21.zip
+        ${dir} zexall-sms-0.21.zip)
+    file(SHA256 ${dir}/zexall-sms-0.21.zip hash)
+    if(NOT hash STREQUAL "704e39402516fba832b923395c7579b617896e1f00d2f036696342ab4b5fde7c")
+        message(FATAL_ERROR "${dir}/zexall-sms-0.21.zip does not have the expected SHA-256; delete it to download it again")
+    endif()
+    if(NOT EXISTS ${dir}/zexall.sms)
+        file(ARCHIVE_EXTRACT INPUT ${dir}/zexall-sms-0.21.zip DESTINATION ${dir} PATTERNS zexall.sms)
+    endif()
+    target_compile_definitions(emu_tests PRIVATE EMU_SMS_TEST_ROM_DIR="${dir}")
 
     # NES test ROMs (blargg and others; freely distributable, collected in christopherpow/nes-test-roms).
     set(dir ${CMAKE_BINARY_DIR}/testdata/nes-test-roms)
@@ -104,6 +136,38 @@ if(EMU_FETCH_6502_TESTS AND NOT EMU_SST_65X02_DIR)
 endif()
 if(EMU_SST_65X02_DIR)
     target_compile_definitions(emu_tests PRIVATE EMU_SST_65X02_DIR="${EMU_SST_65X02_DIR}")
+endif()
+
+if(EMU_FETCH_Z80_TESTS AND NOT EMU_SST_Z80_DIR)
+    # SingleStepTests for the Z80 (MIT), pinned: 1,604 files, one per instruction form.
+    set(commit ebe1875d48f374bcfd4b505d8eb8ee751568b5f7)
+    set(root ${CMAKE_BINARY_DIR}/testdata/z80-sst)
+    set(names "")
+    foreach(i RANGE 255)
+        math(EXPR hi "${i} / 16")
+        math(EXPR lo "${i} % 16")
+        string(SUBSTRING "0123456789abcdef" ${hi} 1 h)
+        string(SUBSTRING "0123456789abcdef" ${lo} 1 l)
+        set(op "${h}${l}")
+        if(NOT op MATCHES "^(cb|dd|ed|fd)$")
+            list(APPEND names "${op}" "dd ${op}" "fd ${op}")
+        endif()
+        list(APPEND names "cb ${op}" "dd cb __ ${op}" "fd cb __ ${op}")
+        # ED: $40-$7F and the block instructions
+        if((i GREATER_EQUAL 64 AND i LESS 128) OR op MATCHES "^[ab][0-38-b]$")
+            list(APPEND names "ed ${op}")
+        endif()
+    endforeach()
+    foreach(name IN LISTS names)
+        string(REPLACE " " "%20" url_name "${name}")
+        emu_download_test_file(
+            https://raw.githubusercontent.com/SingleStepTests/z80/${commit}/v1/${url_name}.json
+            ${root}/v1 "${name}.json")
+    endforeach()
+    set(EMU_SST_Z80_DIR ${root})
+endif()
+if(EMU_SST_Z80_DIR)
+    target_compile_definitions(emu_tests PRIVATE EMU_SST_Z80_DIR="${EMU_SST_Z80_DIR}")
 endif()
 
 include(Catch)

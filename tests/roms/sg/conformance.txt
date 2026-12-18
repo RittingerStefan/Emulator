@@ -1,0 +1,194 @@
+conformance.sg - hand-assembled Sega SG-1000 program used by tests/systems/ConformanceTests.cpp
+and tests/systems/sms/SmsTests.cpp. It sets up the TMS9918A in Graphic I mode, uploads four
+patterns with their colours, fills the name table, then every frame (in the interrupt handler)
+changes the backdrop colour, reads controller 1, moves a sprite with the d-pad, plays a tone
+while button 1 is held and noise while button 2 is held. The Pause button (NMI) counts presses
+at $C005. That gives the generic determinism / save-state / debugger tests rendering, sprites,
+input, interrupts and audio to cover.
+Public domain.
+
+8 KiB ROM, no header (SG-1000 cartridges have none), built by make-conformance.ps1.
+tests/components/cpuz80/Z80Tests.cpp checks that the bytes of every instruction line
+disassemble to the instruction written next to them.
+
+RAM (1 KiB at $C000): $C000 frame counter, $C002 sprite X, $C003 sprite Y, $C005 Pause presses.
+
+addr  bytes       instruction         comment
+0000  F3          DI                  ; reset
+0001  ED 56       IM 1
+0003  31 00 C4    LD SP,$C400         ; top of the 1 KB of RAM
+0006  C3 00 01    JP $0100
+0038  C3 00 02    JP $0200            ; interrupt (IM 1)
+0066  F5          PUSH AF             ; NMI = Pause button: count presses at $C005
+0067  3A 05 C0    LD A,($C005)
+006A  3C          INC A
+006B  32 05 C0    LD ($C005),A
+006E  F1          POP AF
+006F  ED 45       RETN
+0100  21 00 04    LD HL,$0400         ; init: VDP registers 0-7
+0103  06 10       LD B,$10
+0105  0E BF       LD C,$BF
+0107  ED B3       OTIR
+0109  AF          XOR A               ; clear VRAM
+010A  D3 BF       OUT ($BF),A
+010C  3E 40       LD A,$40
+010E  D3 BF       OUT ($BF),A
+0110  01 00 40    LD BC,$4000
+0113  AF          XOR A
+0114  D3 BE       OUT ($BE),A
+0116  0B          DEC BC
+0117  78          LD A,B
+0118  B1          OR C
+0119  20 F8       JR NZ,$0113
+011B  21 20 04    LD HL,$0420         ; patterns 0, 8, 16, 24 (one per colour group)
+011E  0E BE       LD C,$BE
+0120  AF          XOR A
+0121  D3 BF       OUT ($BF),A
+0123  3E 40       LD A,$40
+0125  D3 BF       OUT ($BF),A
+0127  06 08       LD B,$08
+0129  ED B3       OTIR
+012B  3E 40       LD A,$40
+012D  D3 BF       OUT ($BF),A
+012F  3E 40       LD A,$40
+0131  D3 BF       OUT ($BF),A
+0133  06 08       LD B,$08
+0135  ED B3       OTIR
+0137  3E 80       LD A,$80
+0139  D3 BF       OUT ($BF),A
+013B  3E 40       LD A,$40
+013D  D3 BF       OUT ($BF),A
+013F  06 08       LD B,$08
+0141  ED B3       OTIR
+0143  3E C0       LD A,$C0
+0145  D3 BF       OUT ($BF),A
+0147  3E 40       LD A,$40
+0149  D3 BF       OUT ($BF),A
+014B  06 08       LD B,$08
+014D  ED B3       OTIR
+014F  AF          XOR A               ; colour table at $2000: groups 0-3
+0150  D3 BF       OUT ($BF),A
+0152  3E 60       LD A,$60
+0154  D3 BF       OUT ($BF),A
+0156  21 10 04    LD HL,$0410
+0159  06 04       LD B,$04
+015B  ED B3       OTIR
+015D  AF          XOR A               ; name table at $3800: diagonal stripes of patterns 0, 8, 16, 24
+015E  D3 BF       OUT ($BF),A
+0160  3E 78       LD A,$78
+0162  D3 BF       OUT ($BF),A
+0164  16 18       LD D,$18
+0166  1E 20       LD E,$20
+0168  7A          LD A,D
+0169  83          ADD A,E
+016A  E6 03       AND $03
+016C  87          ADD A,A
+016D  87          ADD A,A
+016E  87          ADD A,A
+016F  D3 BE       OUT ($BE),A
+0171  1D          DEC E
+0172  20 F4       JR NZ,$0168
+0174  15          DEC D
+0175  20 EF       JR NZ,$0166
+0177  AF          XOR A               ; sprite attributes at $3F00
+0178  D3 BF       OUT ($BF),A
+017A  3E 7F       LD A,$7F
+017C  D3 BF       OUT ($BF),A
+017E  3E 50       LD A,$50            ; sprite 0: Y
+0180  D3 BE       OUT ($BE),A
+0182  3E 60       LD A,$60            ; X
+0184  D3 BE       OUT ($BE),A
+0186  3E 18       LD A,$18            ; pattern 24
+0188  D3 BE       OUT ($BE),A
+018A  3E 0B       LD A,$0B            ; colour 11 (light yellow)
+018C  D3 BE       OUT ($BE),A
+018E  3E D0       LD A,$D0            ; sprite 1: end of list
+0190  D3 BE       OUT ($BE),A
+0192  3E 60       LD A,$60
+0194  32 02 C0    LD ($C002),A        ; sprite X
+0197  3E 50       LD A,$50
+0199  32 03 C0    LD ($C003),A        ; sprite Y
+019C  3E 8E       LD A,$8E            ; PSG tone 0: period $0FE (440 Hz)
+019E  D3 7F       OUT ($7F),A
+01A0  3E 0F       LD A,$0F
+01A2  D3 7F       OUT ($7F),A
+01A4  3E 9F       LD A,$9F            ; all four channels silent
+01A6  D3 7F       OUT ($7F),A
+01A8  3E BF       LD A,$BF
+01AA  D3 7F       OUT ($7F),A
+01AC  3E DF       LD A,$DF
+01AE  D3 7F       OUT ($7F),A
+01B0  3E FF       LD A,$FF
+01B2  D3 7F       OUT ($7F),A
+01B4  3E E4       LD A,$E4            ; noise: white, fastest
+01B6  D3 7F       OUT ($7F),A
+01B8  3E E0       LD A,$E0            ; register 1: 16 KB, display on, frame interrupt on
+01BA  D3 BF       OUT ($BF),A
+01BC  3E 81       LD A,$81
+01BE  D3 BF       OUT ($BF),A
+01C0  FB          EI
+01C1  76          HALT                ; main loop: wait for interrupts
+01C2  18 FD       JR $01C1
+0200  F5          PUSH AF             ; frame interrupt
+0201  C5          PUSH BC
+0202  DB BF       IN A,($BF)          ; read status: acknowledges the interrupt
+0204  3A 00 C0    LD A,($C000)        ; frame counter
+0207  3C          INC A
+0208  32 00 C0    LD ($C000),A
+020B  0F          RRCA                ; backdrop colour (register 7) = counter / 32
+020C  0F          RRCA
+020D  0F          RRCA
+020E  0F          RRCA
+020F  0F          RRCA
+0210  E6 0F       AND $0F
+0212  D3 BF       OUT ($BF),A
+0214  3E 87       LD A,$87
+0216  D3 BF       OUT ($BF),A
+0218  DB DC       IN A,($DC)          ; controller 1
+021A  2F          CPL                 ; 1 = pressed
+021B  47          LD B,A
+021C  3A 02 C0    LD A,($C002)        ; move the sprite with the d-pad
+021F  CB 58       BIT 3,B
+0221  28 01       JR Z,$0224
+0223  3C          INC A
+0224  CB 50       BIT 2,B
+0226  28 01       JR Z,$0229
+0228  3D          DEC A
+0229  32 02 C0    LD ($C002),A
+022C  3A 03 C0    LD A,($C003)
+022F  CB 48       BIT 1,B
+0231  28 01       JR Z,$0234
+0233  3C          INC A
+0234  CB 40       BIT 0,B
+0236  28 01       JR Z,$0239
+0238  3D          DEC A
+0239  32 03 C0    LD ($C003),A
+023C  AF          XOR A               ; sprite 0 Y, then X
+023D  D3 BF       OUT ($BF),A
+023F  3E 7F       LD A,$7F
+0241  D3 BF       OUT ($BF),A
+0243  3A 03 C0    LD A,($C003)
+0246  D3 BE       OUT ($BE),A
+0248  3A 02 C0    LD A,($C002)
+024B  D3 BE       OUT ($BE),A
+024D  3E 9F       LD A,$9F            ; button 1: tone on channel 0
+024F  CB 60       BIT 4,B
+0251  28 02       JR Z,$0255
+0253  3E 90       LD A,$90
+0255  D3 7F       OUT ($7F),A
+0257  3E FF       LD A,$FF            ; button 2: noise
+0259  CB 68       BIT 5,B
+025B  28 02       JR Z,$025F
+025D  3E F2       LD A,$F2
+025F  D3 7F       OUT ($7F),A
+0261  C1          POP BC
+0262  F1          POP AF
+0263  FB          EI
+0264  ED 4D       RETI
+0400  00 80 80 81 0E 82 80 83  .db  ; VDP registers: Graphic I, display off; names $3800, colours $2000, patterns $0000, sprites $3F00 / $0000
+0408  00 84 7E 85 00 86 01 87  .db
+0410  F0 75 A1 96  .db  ; colours (foreground / background) of patterns 0-7, 8-15, 16-23, 24-31
+0420  AA 55 AA 55 AA 55 AA 55  .db  ; patterns 0, 8, 16, 24: checkerboard, solid, stripes, ball
+0428  FF FF FF FF FF FF FF FF  .db
+0430  FF 00 FF 00 FF 00 FF 00  .db
+0438  3C 7E FF FF FF FF 7E 3C  .db

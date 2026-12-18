@@ -264,7 +264,15 @@ void App::loadBattery()
 void App::saveBattery()
 {
     auto ram = system_->batteryRam();
-    if (!ram.empty() && !emu::writeFile(userFile("saves", ".sav"), ram))
+    if (ram.empty())
+        return;
+    // Systems such as the Master System expose cartridge RAM for every game; a game that never
+    // touched it should not leave an empty save file behind.
+    const auto path = userFile("saves", ".sav");
+    std::error_code ec;
+    if (std::all_of(ram.begin(), ram.end(), [](std::uint8_t b) { return b == 0; }) && !std::filesystem::exists(path, ec))
+        return;
+    if (!emu::writeFile(path, ram))
         SDL_Log("could not write battery save");
 }
 
