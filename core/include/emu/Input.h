@@ -33,13 +33,21 @@ struct ButtonInfo {
     std::string defaultKey;                   // optional keyboard key name (SDL naming, e.g. "Q")
 };
 
+// An analogue control, e.g. a paddle knob. The frontend drives it with the mouse (port 1) and
+// the gamepad's left stick; InputState::axes[i] holds its position.
+struct AxisInfo {
+    std::string name; // shown in the UI, e.g. "Paddle"
+};
+
 // Describes one controller; every port uses the same layout. Bit i of
-// InputState::buttons corresponds to buttons[i].
+// InputState::buttons corresponds to buttons[i], InputState::axes[i] to axes[i].
 struct InputLayout {
     static constexpr std::size_t kMaxButtons = 64;
+    static constexpr std::size_t kMaxAxes = 4;
 
     int ports = 1;
     std::vector<ButtonInfo> buttons;
+    std::vector<AxisInfo> axes; // usually empty
 };
 
 struct InputState {

@@ -4,7 +4,8 @@
 //   emu-headless [options] [rom]
 //     --system <id>        force a system instead of auto-detecting it from the ROM
 //     --frames <n>         frames to run (default 60)
-//     --hold <button>      keep a button pressed for the whole run (repeatable)
+//     --hold <button>[@from[-to]]  keep a button pressed for the whole run, or from frame
+//                          `from` (0-based) up to and including `to` (repeatable)
 //     --option <id>=<n>    set a system option to choice n (repeatable)
 //     --seed <n>           entropy seed (default 0, for reproducible runs)
 //     --ppm <file>         write the final frame as a PPM image
@@ -26,7 +27,7 @@ namespace {
 int usage()
 {
     std::fprintf(stderr,
-                 "usage: emu-headless [--system id] [--frames n] [--hold button]... [--option id=n]...\n"
+                 "usage: emu-headless [--system id] [--frames n] [--hold button[@from[-to]]]... [--option id=n]...\n"
                  "                    [--seed n] [--ppm file] [--png file]\n"
                  "                    [--dump-views prefix] [rom]\n"
                  "       emu-headless --list\n");
@@ -130,13 +131,26 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    struct Hold {
+        std::size_t button;
+        long from, to;
+    };
+    std::vector<Hold> holds;
     const auto& layout = system->info().input;
-    emu::InputState input;
-    for (const auto& name : held) {
+    for (const auto& spec : held) {
+        const auto at = spec.find('@');
+        const std::string name = spec.substr(0, at);
+        Hold h{0, 0, frames};
+        if (at != std::string::npos) {
+            char* end = nullptr;
+            h.from = std::strtol(spec.c_str() + at + 1, &end, 10);
+            h.to = *end == '-' ? std::strtol(end + 1, nullptr, 10) : frames;
+        }
         bool found = false;
         for (std::size_t b = 0; b < layout.buttons.size(); ++b) {
             if (layout.buttons[b].name == name) {
-                input.set(b, true);
+                h.button = b;
+                holds.push_back(h);
                 found = true;
             }
         }
@@ -145,12 +159,16 @@ int main(int argc, char** argv)
             return 1;
         }
     }
-    system->setInput(0, input);
 
     std::uint64_t audioHash = emu::fnv1a64({});
     std::vector<std::int16_t> audio(1 << 16);
     std::size_t audioSamples = 0;
     for (long f = 0; f < frames; ++f) {
+        emu::InputState input;
+        for (const auto& h : holds)
+            if (f >= h.from && f <= h.to)
+                input.set(h.button, true);
+        system->setInput(0, input);
         system->runFrame();
         while (const std::size_t n = system->readAudio(audio)) {
             audioHash = emu::fnv1a64({reinterpret_cast<const std::uint8_t*>(audio.data()), n * sizeof(std::int16_t)},

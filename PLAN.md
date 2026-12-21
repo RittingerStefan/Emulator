@@ -187,8 +187,44 @@ beeper, 16-key keypad input, save states). Fix interface flaws now while they ar
       (keyboard, PPI) and Taiwanese SG-1000 cartridges with extra RAM / mappers; TMS9918 quirks
       (mode combinations, sprite fetch timing)
 
-### Phase 5 — Atari 2600 (3–5 weeks)
-Reuses the 6502 core (6507 variant). TIA is small but cycle-critical — refine the scheduler.
+### Phase 5 — Atari 2600  ✅ done
+Reuses the 6502 core (6507: 13 address lines, no interrupts). The TIA is clocked per colour
+clock, three per CPU cycle, inside every bus access; WSYNC holds the CPU through RDY.
+- [x] RIOT 6532 (`components/io/m6532`): 128 bytes of RAM, interval timer (1 / 8 / 64 / 1024
+      prescaler, fast count after wrap, flag read / clear timing), ports A / B with DDRs, PA7
+      edge detection; unit tests against the datasheet behaviour
+- [x] TIA video: 228-clock lines, WSYNC / RSYNC, VSYNC / VBLANK, playfield (reflect, score,
+      priority), players (NUSIZ copies, double / quad width, reflect, VDEL), missiles
+      (RESMP), ball (VDEL), position counters with RESxx timing (HBLANK / visible / late
+      HBLANK), HMOVE with movement clocks and the extended-HBLANK comb, delayed register
+      writes, collision latches, fire buttons (with latch), paddle capacitors (dump / charge),
+      NTSC and PAL palettes; unit tests for positions, copies, HMOVE, collisions, inputs
+- [x] TIA audio: two channels, AUDC waveforms (poly4 / poly5 / poly9, div 2 / 6 / 31 / 93, div-3
+      prescaler), 31.4 kHz channel clock, box-filter resampling to 48 kHz, DC blocker; tests
+      for every waveform's period, the divider and the output pitch
+- [x] Cartridges: 2K, 4K, F8 / F6 / F4 (+ Superchip RAM), F0, FA, FE, E0, 3F, E7, detected by
+      size and signatures like Stella; DPC and Supercharger images are refused with a message
+- [x] System (`a26`, `.a26` and `.bin` of a 2600 size): bus decoding and mirroring, open-bus
+      bits on TIA reads, frames delimited by VSYNC (with a fallback for programs that never
+      sync), a fixed 160x240 window, NTSC / PAL detected from the lines per frame (or forced),
+      joysticks, paddles, console switches and difficulty / TV-type options, seeded power-on
+      RAM, save states
+- [x] Debugger: 6507 / TIA / RIOT / bank registers, memory regions (CPU bus, RIOT RAM, TIA
+      registers, cartridge ROM and RAM), viewers for the objects' current set-up and position
+      and for the palettes
+- [x] Frontend: analogue axes in `InputLayout` (paddles follow the mouse, with a sensitivity
+      setting); Left / Right also turn the paddle in the system
+- [x] Flicker reduction (display option, default 4 frames): the TIA records per pixel the
+      colour (palette index) and the sprites it came from, for the last 4 frames (kept in save
+      states). A sprite's pixels stay lit until that sprite is drawn again within 8 pixels (no
+      trails for moving objects, full colour for multiplexed ones, e.g. Pac-Man, Asteroids);
+      the playfield / background is averaged in linear light
+- [x] Hand-assembled conformance ROM (`tests/roms/a26`, listing checked against the 6502
+      disassembler) and system tests (WSYNC timing, TV detection, bankswitching on the bus,
+      switches, paddles, debugger)
+- [ ] Later: DPC / DPC+ / CDF / Supercharger / other bankswitch schemes, starfield and other
+      HMOVE-during-draw effects, NUSIZ changes while drawing, SECAM, keypad / driving
+      controllers, golden-frame regression tests with the 6502.ts TIA test ROMs, game testing
 
 ### Phase 6 — optional: Game Boy
 SM83, PPU pixel FIFO, MBC1/3/5; blargg + Mooneye test ROMs.
@@ -205,6 +241,9 @@ Shaders / scaling filters, config files, error handling, documentation.
   must be bit-identical to an uninterrupted run.
 
 ## Checklist: adding a new platform
+(Header names inside `systems/<name>/` must be unique across systems: the tests see every
+system's include directory, so e.g. the 2600's cartridge header is `A26Cartridge.h`.)
+
 1. Create `systems/<name>/` implementing `emu::ISystem` and `registerSystem()`.
 2. Reuse or add components under `components/`.
 3. Add `emu_add_system(<name>)` to `systems/CMakeLists.txt`.

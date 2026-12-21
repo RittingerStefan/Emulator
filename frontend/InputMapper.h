@@ -14,6 +14,8 @@ namespace frontend {
 
 // Turns keyboard and gamepad state into emu::InputState, using bindings derived from the
 // running system's InputLayout. Port 0 = keyboard + first gamepad, port N = gamepad N+1.
+// Analogue axes (InputLayout::axes, e.g. paddle knobs): port 0's first axis follows horizontal
+// mouse movement over the game picture. Systems may also turn them with their digital buttons.
 class InputMapper {
 public:
     struct Binding {
@@ -57,6 +59,14 @@ public:
 
     std::size_t gamepadCount() const { return gamepads_.size(); }
 
+    // Horizontal mouse movement over the game, in window pixels (only used with axes).
+    void addMouseMotion(float dx);
+    // Axis units (of 65536) per pixel of mouse movement.
+    int mouseSensitivity() const { return mouseSensitivity_; }
+    void setMouseSensitivity(int unitsPerPixel);
+    static constexpr int kMinMouseSensitivity = 32;
+    static constexpr int kMaxMouseSensitivity = 2048;
+
     static std::string describe(const Binding& binding);
     static std::string describeKey(const Binding& binding);
     static std::string describePad(const Binding& binding);
@@ -65,6 +75,8 @@ private:
     emu::InputLayout layout_;
     std::vector<Binding> bindings_;
     std::vector<SDL_Gamepad*> gamepads_;
+    float mouseAxis_ = 0.0f;
+    int mouseSensitivity_ = 256;
 
     struct Capture {
         std::size_t button;

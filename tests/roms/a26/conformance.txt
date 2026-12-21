@@ -1,0 +1,172 @@
+conformance.a26 - hand-assembled Atari 2600 program used by tests/systems/ConformanceTests.cpp
+and tests/systems/atari2600/A26SystemTests.cpp. Every frame it does VSYNC / VBLANK / overscan
+with the RIOT timer, reads the joystick (moves an 8x8 player), the console switches (Reset
+recentres the player, Select cycles its colour, B&W turns the background grey, left difficulty
+A doubles the player's width), plays a tone (pitch = x) while fire is held and noise after the
+player touched the playfield walls (collision latch, then CXCLR). The player is positioned with
+the divide-by-15 loop + HMOVE (in a JSR'd routine), missile 0 is locked to its centre with RESMP0,
+the ball is placed with RESBL, and the background is a scrolling rainbow drawn line by line.
+Public domain.
+
+4 KB cartridge at $F000-$FFFF (no bankswitching). Unused bytes are $FF. RAM: $80 frame counter,
+$81 player x, $82 player y, $84 background colour mask. The ROM is regenerated from this
+listing by make-conformance.ps1; the 6502 tests check that every instruction line's bytes
+disassemble to the instruction written next to them.
+
+addr  bytes     instruction     comment
+F000  78        SEI             ; reset: the 6507 has no IRQ pin, but this is the usual start
+F001  D8        CLD
+F002  A2 00     LDX #$00
+F004  8A        TXA
+F005  CA        DEX             ; clear: S runs $FF..$00 and PHA writes $01FF..$0100, which
+F006  9A        TXS             ; mirror RIOT RAM ($80-$FF) and the TIA registers
+F007  48        PHA
+F008  D0 FB     BNE $F005
+F00A  A9 50     LDA #$50
+F00C  85 81     STA $81         ; player x
+F00E  85 82     STA $82         ; player y
+F010  A9 30     LDA #$30
+F012  85 0D     STA $0D         ; PF0: walls at both edges (with the reflected right half)
+F014  A9 01     LDA #$01
+F016  85 0A     STA $0A         ; CTRLPF: reflect, 1-pixel ball
+F018  A9 C8     LDA #$C8
+F01A  85 08     STA $08         ; COLUPF: green (playfield and ball)
+F01C  A9 02     LDA #$02
+F01E  85 1D     STA $1D         ; ENAM0: missile 0 on
+F020  85 1F     STA $1F         ; ENABL: ball on
+F022  A9 02     LDA #$02        ; frame:
+F024  85 02     STA $02         ; WSYNC
+F026  85 01     STA $01         ; VBLANK on
+F028  85 00     STA $00         ; VSYNC on
+F02A  85 02     STA $02
+F02C  85 02     STA $02
+F02E  85 02     STA $02         ; three lines of VSYNC
+F030  A9 00     LDA #$00
+F032  85 00     STA $00         ; VSYNC off: a new frame
+F034  A9 2B     LDA #$2B
+F036  8D 96 02  STA $0296       ; TIM64T: 43 x 64 cycles of vertical blank
+F039  E6 80     INC $80         ; frame counter
+F03B  AD 80 02  LDA $0280       ; SWCHA: player 0 in D7-D4 = right, left, down, up (0 = pressed)
+F03E  0A        ASL A
+F03F  B0 02     BCS $F043
+F041  E6 81     INC $81
+F043  0A        ASL A           ; noright:
+F044  B0 02     BCS $F048
+F046  C6 81     DEC $81
+F048  0A        ASL A           ; noleft:
+F049  B0 02     BCS $F04D
+F04B  E6 82     INC $82
+F04D  0A        ASL A           ; nodown:
+F04E  B0 02     BCS $F052
+F050  C6 82     DEC $82
+F052  A5 81     LDA $81         ; noup:
+F054  29 7F     AND #$7F
+F056  85 81     STA $81         ; x stays in 0-127
+F058  A5 82     LDA $82
+F05A  29 7F     AND #$7F
+F05C  85 82     STA $82         ; y stays in 0-127
+F05E  AD 82 02  LDA $0282       ; SWCHB: D0 = Reset (0 = pressed)
+F061  4A        LSR A
+F062  B0 06     BCS $F06A
+F064  A9 40     LDA #$40
+F066  85 81     STA $81
+F068  85 82     STA $82
+F06A  A2 1E     LDX #$1E        ; noreset: player colour: yellow, cycling while Select is held
+F06C  AD 82 02  LDA $0282
+F06F  29 02     AND #$02
+F071  D0 02     BNE $F075
+F073  A6 80     LDX $80
+F075  86 06     STX $06         ; noselect: COLUP0
+F077  A2 FF     LDX #$FF        ; background colour mask: all, or luminance only (B&W switch)
+F079  AD 82 02  LDA $0282
+F07C  29 08     AND #$08
+F07E  D0 02     BNE $F082
+F080  A2 0F     LDX #$0F
+F082  86 84     STX $84         ; colour:
+F084  A2 00     LDX #$00        ; left difficulty A: double-width player
+F086  2C 82 02  BIT $0282
+F089  50 02     BVC $F08D
+F08B  A2 05     LDX #$05
+F08D  86 04     STX $04         ; narrow: NUSIZ0
+F08F  A9 04     LDA #$04
+F091  85 15     STA $15         ; AUDC0: pure tone
+F093  A5 81     LDA $81
+F095  4A        LSR A
+F096  4A        LSR A
+F097  85 17     STA $17         ; AUDF0: pitch follows x
+F099  A9 00     LDA #$00
+F09B  24 0C     BIT $0C         ; INPT4: fire (D7 = 0 when pressed)
+F09D  30 02     BMI $F0A1
+F09F  A9 0F     LDA #$0F
+F0A1  85 19     STA $19         ; quiet: AUDV0
+F0A3  A9 08     LDA #$08
+F0A5  85 16     STA $16         ; AUDC1: 9-bit noise
+F0A7  A9 03     LDA #$03
+F0A9  85 18     STA $18         ; AUDF1
+F0AB  A9 00     LDA #$00
+F0AD  24 02     BIT $02         ; CXP0FB: did player 0 touch the playfield last frame?
+F0AF  10 02     BPL $F0B3
+F0B1  A9 06     LDA #$06
+F0B3  85 1A     STA $1A         ; nohit: AUDV1
+F0B5  85 2C     STA $2C         ; CXCLR
+F0B7  A5 81     LDA $81
+F0B9  20 0F F1  JSR $F10F       ; player 0 to x
+F0BC  A9 02     LDA #$02
+F0BE  85 28     STA $28         ; RESMP0: missile 0 locks to the player's centre...
+F0C0  85 02     STA $02
+F0C2  85 02     STA $02
+F0C4  A9 00     LDA #$00
+F0C6  85 28     STA $28         ; ...and is released there
+F0C8  85 02     STA $02
+F0CA  A2 08     LDX #$08
+F0CC  CA        DEX             ; delay:
+F0CD  D0 FD     BNE $F0CC
+F0CF  85 14     STA $14         ; RESBL: the ball at a fixed position
+F0D1  AD 84 02  LDA $0284       ; wait: INTIM: wait for the end of vertical blank
+F0D4  D0 FB     BNE $F0D1
+F0D6  85 02     STA $02
+F0D8  85 01     STA $01         ; VBLANK off (A = 0)
+F0DA  A0 C0     LDY #$C0        ; 192 visible lines
+F0DC  98        TYA             ; line:
+F0DD  38        SEC
+F0DE  E5 82     SBC $82
+F0E0  C9 08     CMP #$08
+F0E2  90 02     BCC $F0E6       ; the player's 8 rows start at line y
+F0E4  A9 08     LDA #$08
+F0E6  AA        TAX             ; inside:
+F0E7  BD 00 FF  LDA $FF00,X     ; sprite row (row 8 is blank)
+F0EA  85 02     STA $02         ; WSYNC
+F0EC  85 1B     STA $1B         ; GRP0
+F0EE  98        TYA
+F0EF  65 80     ADC $80
+F0F1  25 84     AND $84
+F0F3  85 09     STA $09         ; COLUBK: scrolling rainbow
+F0F5  88        DEY
+F0F6  D0 E4     BNE $F0DC
+F0F8  A9 02     LDA #$02
+F0FA  85 02     STA $02
+F0FC  85 01     STA $01         ; VBLANK on: overscan
+F0FE  A9 23     LDA #$23
+F100  8D 96 02  STA $0296       ; TIM64T: 35 x 64 cycles
+F103  A9 00     LDA #$00
+F105  85 1B     STA $1B         ; GRP0 off
+F107  AD 84 02  LDA $0284       ; overscan:
+F10A  D0 FB     BNE $F107
+F10C  4C 22 F0  JMP $F022
+F10F  85 02     STA $02         ; position: player 0 to pixel A: coarse with a divide-by-15 loop,
+F111  38        SEC             ; fine with HMP0
+F112  E9 0F     SBC #$0F        ; div:
+F114  B0 FC     BCS $F112
+F116  49 07     EOR #$07
+F118  0A        ASL A
+F119  0A        ASL A
+F11A  0A        ASL A
+F11B  0A        ASL A
+F11C  85 20     STA $20         ; HMP0
+F11E  85 10     STA $10         ; RESP0
+F120  85 02     STA $02
+F122  85 2A     STA $2A         ; HMOVE
+F124  60        RTS
+FF00  3C 7E DB FF BD C3 7E 3C   ; .byte sprite: a face, then a blank row
+FF08  00                        ; .byte 
+FFFA  00 F0 00 F0 00 F0         ; .byte NMI, RESET and IRQ vectors

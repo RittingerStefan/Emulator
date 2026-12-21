@@ -493,6 +493,11 @@ void App::handleEvent(const SDL_Event& event)
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
         updateVsyncLock();
         break;
+    case SDL_EVENT_MOUSE_MOTION:
+        // Analogue controls (paddles) follow the mouse while it is over the game, not the UI.
+        if (system_ && !ImGui::GetIO().WantCaptureMouse)
+            input_.addMouseMotion(event.motion.xrel);
+        break;
     case SDL_EVENT_DROP_FILE:
         if (event.drop.data)
             openRom(emu::pathFromUtf8(event.drop.data));
@@ -1144,6 +1149,23 @@ void App::drawControlsWindow()
             }
             ImGui::SameLine();
             ImGui::TextDisabled("Gamepads connected: %zu", input_.gamepadCount());
+
+            const auto& axes = input_.layout().axes;
+            if (!axes.empty()) {
+                ImGui::Separator();
+                std::string names;
+                for (const auto& axis : axes)
+                    names += (names.empty() ? "" : ", ") + axis.name;
+                ImGui::TextWrapped("Analogue (%s): moving the mouse left and right over the game turns port 1's "
+                                   "control. %s may also turn it with its buttons (see its options).",
+                                   names.c_str(), descriptor_->name.c_str());
+                int sensitivity = input_.mouseSensitivity();
+                if (ImGui::SliderInt("Mouse sensitivity", &sensitivity, InputMapper::kMinMouseSensitivity,
+                                     InputMapper::kMaxMouseSensitivity, "%d", ImGuiSliderFlags_Logarithmic)) {
+                    input_.setMouseSensitivity(sensitivity);
+                    saveSettings();
+                }
+            }
         }
         ImGui::EndTabItem();
     }

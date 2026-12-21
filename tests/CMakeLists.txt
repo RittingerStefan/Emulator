@@ -19,10 +19,15 @@ add_executable(emu_tests
     components/cpuz80/ZexTests.cpp
     components/cpuz80/Z80Tests.cpp
     components/sn76489/Sn76489Tests.cpp
+    components/m6532/Mos6532Tests.cpp
     systems/nes/TestRomTests.cpp
     systems/sms/SmsTests.cpp
+    systems/atari2600/TiaTests.cpp
+    systems/atari2600/TiaAudioTests.cpp
+    systems/atari2600/CartridgeTests.cpp
+    systems/atari2600/A26SystemTests.cpp
     support/JsonCursor.h)
-target_link_libraries(emu_tests PRIVATE emu_core emu_systems emu_system_chip8 emu_system_nes emu_system_sms emu_cpu_6502 emu_cpu_z80 emu_sound_sn76489 Catch2::Catch2WithMain)
+target_link_libraries(emu_tests PRIVATE emu_core emu_systems emu_system_chip8 emu_system_nes emu_system_sms emu_system_atari2600 emu_cpu_6502 emu_cpu_z80 emu_sound_sn76489 emu_io_m6532 Catch2::Catch2WithMain)
 target_compile_definitions(emu_tests PRIVATE EMU_TEST_ROM_DIR="${CMAKE_CURRENT_SOURCE_DIR}/roms")
 emu_set_warnings(emu_tests)
 if(MSVC)

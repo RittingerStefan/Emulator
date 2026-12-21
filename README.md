@@ -4,13 +4,13 @@ A multi-platform retro emulator built around a single `emu::ISystem` interface, 
 platforms can be added without touching the frontend. See [PLAN.md](PLAN.md) for the
 architecture and roadmap.
 
-**Status:** Phase 4 done. Systems: **NES** (passes blargg's CPU, PPU, APU and MMC3 test ROMs;
+**Status:** Phase 5 done. Systems: **NES** (passes blargg's CPU, PPU, APU and MMC3 test ROMs;
 its 6502 core passes Tom Harte's SingleStepTests), **Sega Master System**, **Game Gear** and
-**SG-1000** (the Z80 core passes ZEXDOC, ZEXALL and the Z80 SingleStepTests), **CHIP-8**
+**SG-1000** (the Z80 core passes ZEXDOC, ZEXALL and the Z80 SingleStepTests), **Atari 2600**, **CHIP-8**
 (passes Timendus' test suite) and a development *test card*. The frontend has rewind,
 fast-forward, frame advance, screenshots, remappable controls and hotkeys, a ROM library and a
 debugger (disassembly, breakpoints, watchpoints, registers, memory editor, tile / nametable /
-sprite / palette viewers). Next: Atari 2600 (Phase 5).
+sprite / palette viewers). Next: optionally the Game Boy (Phase 6).
 
 ## Building
 
@@ -104,7 +104,7 @@ files, save states and screenshots are stored in the user data folder
 ### Debugger
 
 *Debug > Debugger* (Ctrl+D), *Debug > Memory* and *Debug > Viewers*, for every system that
-implements `emu::IDebugger` (NES, Master System / Game Gear / SG-1000 and CHIP-8):
+implements `emu::IDebugger` (NES, Master System / Game Gear / SG-1000, Atari 2600 and CHIP-8):
 
 - **Disassembly** around the program counter. Click the gutter (or F9) to toggle a
   breakpoint; right-click for *Run to here* / *Set PC*. Continue (F5), Step into (F11), Step
@@ -114,17 +114,21 @@ implements `emu::IDebugger` (NES, Master System / Game Gear / SG-1000 and CHIP-8
   the instruction that made the access, and the message names it.
 - **Registers**, editable; flags as toggle buttons. The NES also shows the PPU registers,
   the scanline and the dot; the Master System the Z80's shadow registers, I, R, IM and the
-  interrupt flip-flops, the VDP registers (editable), status, line counter and the mapper.
+  interrupt flip-flops, the VDP registers (editable), status, line counter and the mapper;
+  the Atari 2600 the TIA line and clock, the objects' positions, collisions, the RIOT timer and
+  ports, and the cartridge bank.
 - **Memory**: hex editor for every memory of the system (NES: CPU bus, internal RAM, PPU bus,
   nametables, OAM, palette, PRG / CHR ROM, cartridge RAM; Master System: CPU bus, RAM, VRAM,
-  CRAM, ROM, cartridge RAM). Click a byte and type hex digits; bytes that just changed are
+  CRAM, ROM, cartridge RAM; Atari 2600: CPU bus, RIOT RAM, TIA write registers, cartridge ROM
+  and RAM). Click a byte and type hex digits; bytes that just changed are
   highlighted.
 - **Viewers**: NES pattern tables (in any palette), the four nametables with the visible
   screen outlined, sprites (OAM) and the palette; Master System tiles (512, in either
   palette), the name table with the visible screen outlined, sprites and the palette; in the
   TMS9918 modes (SG-1000) the background and sprite patterns, the background, the 32 sprites
-  and the fixed palette.
-  Hovering shows the tile, address and colour.
+  and the fixed palette; Atari 2600: the playfield and the five movable objects as currently set
+  up, drawn at their horizontal positions, and the NTSC / PAL palettes.
+  Hovering shows the tile, address and colour (2600: the object's registers).
 
 Inspecting never changes the machine's state, and a session interrupted by breakpoints
 produces the same frames and sound as one without them (both are tested).
@@ -153,6 +157,37 @@ video chip (Graphic I / II, Text and Multicolor modes, its own 15-colour palette
 and mapper-less cartridges of up to 48 KB; cartridges of up to 32 KB also get the 8 KB of RAM at
 `$8000` that a few games (The Castle, Othello) carry. Same controls as the Master System, with
 Pause (the console's HOLD button) on Enter; no Reset button and no region setting.
+
+## Atari 2600
+
+Atari 2600 cartridges (`.a26`, or `.bin` files of a 2600 cartridge size). Two joysticks
+(arrows + Z = fire on the keyboard), and the console's Reset and Select switches on Enter and
+Right Shift. *Emulation* holds the other switches: left / right difficulty (B / A) and the
+Color / B&W switch, plus the controller type and the TV standard. With *Paddles*, moving the
+mouse left and right over the game turns player 1's paddle (sensitivity in *Controls*), Left /
+Right turn it too, and fire is the paddle button; player 2 (second gamepad) uses the other
+paddle of the same jack, as two-player paddle games expect.
+
+The TV standard is detected when a game starts (PAL games draw ~312 lines per frame instead of
+262), which sets the palette, the frame rate and the visible window; *TV standard* can force
+NTSC or PAL. Bankswitching schemes: 2K, 4K, F8 / F6 / F4 (with or without Superchip RAM), F0,
+FA (CBS RAM Plus), FE (Activision), E0 (Parker Brothers), 3F (Tigervision) and E7 (M Network),
+detected automatically. Not supported: DPC (Pitfall II), the Supercharger and the ARM-based
+homebrew schemes.
+
+**Flicker reduction** (*Emulation*, on by default): many 2600 games draw some objects only on
+every 2nd or 4th frame (Pac-Man's ghosts, the ship and the asteroids in Asteroids), which a
+CRT's afterglow smoothed out but which flickers hard on a modern screen. With flicker reduction,
+a sprite (player, missile, ball) stays lit at full colour until the game draws that sprite again
+near it, for up to 4 (default) or 2 frames, so multiplexed objects appear steady while objects
+that move every frame leave no trail; the playfield and background are averaged over those
+frames. *Off* shows each frame exactly as the console drew it; avoid it if flashing images
+affect you. Only the displayed picture changes, not the emulation.
+
+Known limits: two objects multiplexed on the same sprite that come within ~8 pixels of each other
+flicker while they are that close; an object that disappears (e.g. shot) lingers for up to 3
+frames; colour-cycling effects are smoothed; games that flicker with a cycle longer than 4
+frames still flicker (more slowly).
 
 ## CHIP-8
 

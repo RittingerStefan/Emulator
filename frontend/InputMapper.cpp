@@ -44,7 +44,20 @@ void InputMapper::setLayout(const emu::InputLayout& layout)
 {
     layout_ = layout;
     capture_.reset();
+    mouseAxis_ = 0.0f;
     resetToDefaults();
+}
+
+void InputMapper::addMouseMotion(float dx)
+{
+    if (layout_.axes.empty())
+        return;
+    mouseAxis_ = std::clamp(mouseAxis_ + dx * static_cast<float>(mouseSensitivity_), -32768.0f, 32767.0f);
+}
+
+void InputMapper::setMouseSensitivity(int unitsPerPixel)
+{
+    mouseSensitivity_ = std::clamp(unitsPerPixel, kMinMouseSensitivity, kMaxMouseSensitivity);
 }
 
 void InputMapper::resetToDefaults()
@@ -62,6 +75,7 @@ void InputMapper::setBinding(std::size_t button, const Binding& binding)
 
 void InputMapper::load(const Settings& settings, const std::string& systemId)
 {
+    setMouseSensitivity(settings.getInt("input." + systemId + ".mouse_sensitivity", 256));
     for (std::size_t i = 0; i < bindings_.size(); ++i) {
         const std::string prefix = "input." + systemId + "." + layout_.buttons[i].name + ".";
         Binding& b = bindings_[i];
@@ -84,6 +98,8 @@ void InputMapper::load(const Settings& settings, const std::string& systemId)
 
 void InputMapper::save(Settings& settings, const std::string& systemId) const
 {
+    if (!layout_.axes.empty())
+        settings.setInt("input." + systemId + ".mouse_sensitivity", mouseSensitivity_);
     for (std::size_t i = 0; i < bindings_.size(); ++i) {
         const std::string prefix = "input." + systemId + "." + layout_.buttons[i].name + ".";
         const Binding& b = bindings_[i];
@@ -180,6 +196,8 @@ emu::InputState InputMapper::poll(int port, bool keyboardEnabled) const
         }
         state.set(i, down);
     }
+    if (port == 0 && !layout_.axes.empty())
+        state.axes[0] = static_cast<std::int16_t>(mouseAxis_);
     return state;
 }
 
