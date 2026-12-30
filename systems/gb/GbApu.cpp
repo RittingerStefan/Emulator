@@ -1,0 +1,1 @@
+namespace emu::systems::gb {}
